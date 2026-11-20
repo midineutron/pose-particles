@@ -3,6 +3,7 @@
  * (registration order). Preset params unknown to the registry are shown in an
  * "Unregistered" folder so they stay visible and editable.
  */
+import type { ContainerApi } from '@tweakpane/core';
 import type { FolderApi } from 'tweakpane';
 import type { ParamDef, ParamRegistry } from '../core';
 import type { UiStore } from './store';
@@ -20,7 +21,7 @@ export class ParamsPanel {
   private values: Record<string, number> = {};
 
   constructor(
-    private readonly root: FolderApi,
+    private readonly root: ContainerApi,
     private readonly registry: ParamRegistry,
     private readonly store: UiStore,
   ) {

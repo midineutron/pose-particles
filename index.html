@@ -5,13 +5,19 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>pose-particles</title>
     <style>
-      html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 13px system-ui, sans-serif; }
-      #stage { display: flex; align-items: center; justify-content: center; height: 100%; }
+      html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 13px system-ui, sans-serif; overflow: hidden; }
+      #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
       #stage canvas { max-width: 100%; max-height: 100%; }
       #modes { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; }
       #modes button { background: #222; color: #ccc; border: 1px solid #444; padding: 4px 10px; cursor: pointer; }
       #modes button[aria-pressed='true'] { background: #445; color: #fff; }
+      #mode-panels { position: fixed; top: 40px; left: 8px; max-width: 360px; }
+      #mode-panels section { background: rgba(20, 20, 24, 0.85); border: 1px solid #333; padding: 8px 10px; }
+      #mode-panels h2 { margin: 0 0 4px; font-size: 13px; }
+      #mode-panels p { margin: 0; opacity: 0.7; }
+      #controls { position: fixed; top: 8px; right: 8px; width: 320px; max-height: calc(100% - 16px); overflow-y: auto; }
       #status { position: fixed; bottom: 8px; left: 8px; opacity: 0.7; }
+      [hidden] { display: none !important; }
     </style>
   </head>
   <body>
@@ -20,7 +26,23 @@
       <button data-mode="offline">Offline</button>
       <button data-mode="live">Live</button>
       <button data-mode="preview">Preview</button>
+      <button id="fullscreen" title="Fullscreen output (F); hide controls (H)">Fullscreen</button>
     </div>
+    <div id="mode-panels">
+      <section data-mode="offline" hidden>
+        <h2>Offline render</h2>
+        <p>Song + video in, frame-exact MP4 out. Wired by integration.</p>
+      </section>
+      <section data-mode="live" hidden>
+        <h2>Live</h2>
+        <p>Webcam + live audio + MIDI clock. Wired by integration.</p>
+      </section>
+      <section data-mode="preview" hidden>
+        <h2>Preview</h2>
+        <p>Real-time playback of uploaded files using offline features. Wired by integration.</p>
+      </section>
+    </div>
+    <div id="controls"></div>
     <div id="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

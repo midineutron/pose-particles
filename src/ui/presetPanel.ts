@@ -2,6 +2,7 @@
  * Preset library panel: built-in starters + localStorage library, name/seed,
  * save, delete, JSON download/upload.
  */
+import type { ContainerApi } from '@tweakpane/core';
 import type { FolderApi, ListBladeApi } from 'tweakpane';
 import type { Preset, ValidationResult } from '../core';
 import { BUILTIN_PRESETS, PresetLibrary } from '../mapping';
@@ -17,7 +18,7 @@ export class PresetPanel {
   readonly status = { message: '' };
 
   constructor(
-    private readonly root: FolderApi,
+    private readonly root: ContainerApi,
     private readonly store: UiStore,
     private readonly library: PresetLibrary,
     /** Called after a preset is loaded into the store so other panels can rebuild. */

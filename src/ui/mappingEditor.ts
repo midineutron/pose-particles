@@ -3,6 +3,7 @@
  * mode and amount, with a live input -> output meter per mapping. Call
  * updateMeters() once per displayed frame with that frame's inputs.
  */
+import type { ContainerApi } from '@tweakpane/core';
 import type { FolderApi } from 'tweakpane';
 import { CURVE_TYPES, MAPPING_MODES, MAPPING_SOURCES, type ParamRegistry } from '../core';
 import { evaluateMapping, type MappingInputs } from '../mapping';
@@ -18,9 +19,11 @@ interface Meter {
 export class MappingEditor {
   private folder: FolderApi;
   private meters: Meter[] = [];
+  /** Index of a mapping to show expanded after the next rebuild (the one just added). */
+  private focus = -1;
 
   constructor(
-    private readonly root: FolderApi,
+    private readonly root: ContainerApi,
     private readonly registry: ParamRegistry,
     private readonly store: UiStore,
   ) {
@@ -43,7 +46,7 @@ export class MappingEditor {
       target: def?.id ?? this.targets()[0] ?? 'unset',
       inMin: 0,
       inMax: 1,
-      outMin: def ? 0 : 0,
+      outMin: 0,
       outMax: def ? def.max - def.min : 1,
       curve: 'linear',
       mode: 'add',
@@ -59,12 +62,13 @@ export class MappingEditor {
 
     this.folder.addButton({ title: 'Add mapping' }).on('click', () => {
       mappings.push(this.defaultMapping());
+      this.focus = mappings.length - 1;
       this.changed(true);
     });
 
     const targets = asOptions(this.targets());
     mappings.forEach((m, i) => {
-      const f = this.folder.addFolder({ title: `${i + 1}. ${m.source} -> ${m.target}`, expanded: mappings.length <= 3 });
+      const f = this.folder.addFolder({ title: `${i + 1}. ${m.source} -> ${m.target}`, expanded: mappings.length <= 3 || i === this.focus });
       const retitle = () => (f.title = `${i + 1}. ${m.source} -> ${m.target}`);
       f.addBinding(m, 'source', { options: asOptions(MAPPING_SOURCES) }).on('change', () => (retitle(), this.changed()));
       f.addBinding(m, 'target', { options: targets }).on('change', () => (retitle(), this.changed()));
@@ -81,6 +85,11 @@ export class MappingEditor {
         this.changed(true);
       });
     });
+  }
+
+  /** Latest meter readings, one per mapping. */
+  meterValues(): readonly Readonly<Meter>[] {
+    return this.meters;
   }
 
   updateMeters(inputs: MappingInputs): void {
