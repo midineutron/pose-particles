@@ -8,8 +8,13 @@
  * Timestamps: 'media' uses the element's currentTime (preview of a file);
  * 'wallclock' uses performance.now() (camera). Both are integer microseconds;
  * the worker keeps MediaPipe's own timestamps strictly increasing.
+ *
+ * Recovery: after `maxErrors` consecutive failures (e.g. the worker's GL
+ * context died with a GPU reset) the provider is disposed and re-initialized;
+ * restart() does the same on demand (the engine recovered from device loss).
+ * The last pose is held meanwhile.
  */
-import { emptyPose, type PoseFrame } from '../core';
+import { emptyPose, type PoseFrame, type PoseProvider } from '../core';
 import {
   DEFAULT_POSE_CONFIG,
   MediaPipePoseProvider,
@@ -37,11 +42,23 @@ export interface PoseTrackerStats {
   /** Detections per second over the last second. */
   rate: number;
   error: string | null;
+  /** Provider rebuilds (consecutive errors or restart()). */
+  restarts: number;
+}
+
+/** A PoseProvider that may report its own inference time (MediaPipePoseProvider does). */
+export type TrackerPoseProvider = PoseProvider & { readonly lastInferenceMs?: number };
+
+export interface LivePoseTrackerOptions {
+  /** Consecutive detect / init failures before the provider is rebuilt (default 5). */
+  readonly maxErrors?: number;
+  /** Provider factory (default MediaPipePoseProvider; tests inject fakes). */
+  readonly createProvider?: (config: Partial<MediaPipePoseConfig>) => TrackerPoseProvider;
 }
 
 export class LivePoseTracker {
-  readonly stats: PoseTrackerStats = { detections: 0, inferenceMs: 0, rate: 0, error: null };
-  private provider: MediaPipePoseProvider | null = null;
+  readonly stats: PoseTrackerStats = { detections: 0, inferenceMs: 0, rate: 0, error: null, restarts: 0 };
+  private provider: TrackerPoseProvider | null = null;
   private ready: Promise<void> | null = null;
   private readonly smoother: PoseSmoother;
   private latest: PoseFrame = emptyPose();
@@ -50,24 +67,44 @@ export class LivePoseTracker {
   private running = false;
   private lastMediaTime = -1;
   private rateWindow: number[] = [];
+  private errors = 0;
+  private readonly maxErrors: number;
+  private readonly createProvider: (config: Partial<MediaPipePoseConfig>) => TrackerPoseProvider;
   /** When false, pose() returns empty (e.g. preview before the video starts). */
   visible = true;
 
   constructor(
     private readonly config: Partial<MediaPipePoseConfig>,
     private readonly smoothing: () => PoseSmoothingParams,
+    opts: LivePoseTrackerOptions = {},
   ) {
     this.smoother = new PoseSmoother(smoothing(), 30);
+    this.maxErrors = opts.maxErrors ?? 5;
+    this.createProvider = opts.createProvider ?? ((c) => new MediaPipePoseProvider(c));
   }
 
-  /** Load the model (idempotent). */
+  /** Load the model (idempotent until restart()). */
   init(): Promise<void> {
     if (!this.ready) {
-      this.provider = new MediaPipePoseProvider(this.config);
+      this.provider = this.createProvider(this.config);
       this.ready = this.provider.init({ maxPeople: 1, segmentation: true });
       this.ready.catch((e: unknown) => (this.stats.error = String(e)));
     }
     return this.ready;
+  }
+
+  /** Dispose the provider (terminating its worker) and load a fresh one on the next detection. */
+  restart(): void {
+    this.errors = 0;
+    this.stats.restarts++;
+    this.provider?.dispose();
+    this.provider = null;
+    this.ready = null;
+  }
+
+  private fail(e: unknown): void {
+    this.stats.error = String(e);
+    if (++this.errors >= this.maxErrors) this.restart();
   }
 
   /** Track frames from `video` (null detaches; the last pose is held). */
@@ -92,8 +129,14 @@ export class LivePoseTracker {
   }
 
   private async run(): Promise<void> {
-    await this.init().catch(() => {});
     while (this.running) {
+      try {
+        await this.init();
+      } catch (e) {
+        if (this.running) this.fail(e);
+        await sleep(100);
+        continue;
+      }
       const v = this.video;
       const p = this.provider;
       if (!v || !p || v.readyState < 2 || v.videoWidth === 0 || (this.mode === 'media' && v.currentTime === this.lastMediaTime)) {
@@ -115,14 +158,17 @@ export class LivePoseTracker {
         this.smoother.setParams(this.smoothing());
         if (this.video === v) this.latest = this.smoother.apply(raw);
         this.stats.detections++;
-        this.stats.inferenceMs = this.stats.inferenceMs ? this.stats.inferenceMs * 0.9 + p.lastInferenceMs * 0.1 : p.lastInferenceMs;
+        const ms = p.lastInferenceMs ?? 0;
+        this.stats.inferenceMs = this.stats.inferenceMs ? this.stats.inferenceMs * 0.9 + ms * 0.1 : ms;
         const now = performance.now();
         this.rateWindow.push(now);
         while (this.rateWindow.length && this.rateWindow[0]! < now - 1000) this.rateWindow.shift();
         this.stats.rate = this.rateWindow.length;
         this.stats.error = null;
+        this.errors = 0;
       } catch (e) {
-        this.stats.error = String(e);
+        // A failure from a provider that restart() already replaced does not count against the new one.
+        if (p === this.provider) this.fail(e);
         await sleep(100);
       } finally {
         frame.close();

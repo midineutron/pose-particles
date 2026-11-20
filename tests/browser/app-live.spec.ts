@@ -54,6 +54,7 @@ interface LiveStats {
   poseMs: number;
   posePresent: boolean;
   poseError: string | null;
+  poseRestarts: number;
   camera: string;
   cameraReconnects: number;
   audio: string;
@@ -121,6 +122,10 @@ test('live: 1080p 100k with camera pose, audio, MIDI; recovers from device loss 
   const f1 = s.frameIndex;
   await page.waitForTimeout(500);
   expect((await stats(page)).frameIndex).toBeGreaterThan(Math.max(before, f1));
+  // The pose worker is rebuilt with the engine (its GL context may be gone too) and detects again.
+  expect(s.poseRestarts).toBe(1);
+  const d0 = s.poseDetections;
+  await expect.poll(async () => (await stats(page)).poseDetections, { timeout: 20_000 }).toBeGreaterThan(d0 + 5);
 
   // Camera lost: hold the last pose, keep rendering, reconnect when the device is back.
   await live(page, (l) => l.simulateCameraLoss());

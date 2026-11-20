@@ -23,6 +23,7 @@ import {
   saveDeviceChoices,
   type CountMode,
   type EngineConfig,
+  type EngineState,
   type EngineTick,
   type LivePoseModel,
   type RealtimeInputs,
@@ -104,6 +105,7 @@ export async function createApp(registry: ParamRegistry) {
 
   // ---------- Engine (live + preview) ----------
   let tickCount = 0;
+  let engineState: EngineState = 'stopped';
   const tickListeners = new Set<(t: EngineTick) => void>();
   const engine = new RealtimeEngine({
     stage,
@@ -114,6 +116,9 @@ export async function createApp(registry: ParamRegistry) {
     },
     onState: (s, detail) => {
       if (s === 'recovering') console.warn(`engine: GPU device lost (${detail ?? ''}), rebuilding`);
+      // A GPU reset usually takes MediaPipe's GL context in the pose worker down too: rebuild it.
+      if (s === 'running' && engineState === 'recovering') tracker.restart();
+      engineState = s;
     },
   });
 
@@ -822,6 +827,7 @@ function createTestHooks(d: HookDeps) {
           poseMs: d.tracker.stats.inferenceMs,
           posePresent: d.tracker.pose().present,
           poseError: d.tracker.stats.error,
+          poseRestarts: d.tracker.stats.restarts,
           camera: d.camera.status,
           cameraReconnects: d.camera.reconnects,
           audio: d.audioIn.mode,

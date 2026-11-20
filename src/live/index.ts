@@ -2,7 +2,17 @@
 // Contracts live in src/core (read-only for module owners).
 
 export { RealtimeEngine, SampleRing, type EngineConfig, type EngineOptions, type EngineState, type EngineTick, type RealtimeInputs } from './engine';
-export { LivePoseTracker, LIVE_MODEL_ID, LIVE_MODEL_URL, livePoseConfig, type LivePoseModel, type PoseTrackerStats, type TimestampMode } from './poseTracker';
+export {
+  LivePoseTracker,
+  LIVE_MODEL_ID,
+  LIVE_MODEL_URL,
+  livePoseConfig,
+  type LivePoseModel,
+  type LivePoseTrackerOptions,
+  type PoseTrackerStats,
+  type TimestampMode,
+  type TrackerPoseProvider,
+} from './poseTracker';
 export { CameraInput, type CameraStatus } from './camera';
 export { LiveAudioInput } from './audioInput';
 export * from './devices';
