@@ -150,27 +150,31 @@ test('live: downbeat key resets bar phase, MIDI dropout holds BPM with a warning
   await expect.poll(async () => (await stats(page)).clock, { timeout: 10_000 }).toBe('ok');
   await page.waitForTimeout(1500);
 
-  // Record musical time per tick around a Space press.
+  // Record musical time on every engine tick around a Space press, and the last stepped frame when the key lands
+  // (this listener is registered after the app's, so the reset has already been requested).
+  type Pp = { engine: { frameIndex: number }; ticks: { start(): void; stop(): { frame: number; barPhase: number; beat: number }[] } };
   await page.evaluate(() => {
-    const w = window as unknown as { __ticks: number[][]; __app: { updateMeters: (i: { musical: { barPhase: number; beat: number } }) => void } };
-    w.__ticks = [];
-    const orig = w.__app.updateMeters.bind(w.__app);
-    w.__app.updateMeters = (i) => {
-      w.__ticks.push([i.musical.beat, i.musical.barPhase]);
-      orig(i);
-    };
+    const w = window as unknown as { __pp: Pp; __keyFrame: number };
+    w.__pp.ticks.start();
+    document.addEventListener('keydown', (e) => {
+      if (e.key === ' ') w.__keyFrame = w.__pp.engine.frameIndex;
+    });
   });
   await page.waitForTimeout(300);
-  const n = await page.evaluate(() => (window as unknown as { __ticks: number[][] }).__ticks.length);
   await page.keyboard.press('Space');
   await page.waitForTimeout(300);
-  const ticks = await page.evaluate(() => (window as unknown as { __ticks: number[][] }).__ticks);
-  const after = ticks.slice(n);
-  const reset = after.findIndex(([, bar]) => bar === 0);
-  expect(reset).toBeGreaterThanOrEqual(0);
-  expect(reset).toBeLessThanOrEqual(1); // the next metered frame (meters update every 2nd tick)
+  const { ticks, keyFrame } = await page.evaluate(() => {
+    const w = window as unknown as { __pp: Pp; __keyFrame: number };
+    return { ticks: w.__pp.ticks.stop(), keyFrame: w.__keyFrame };
+  });
+  // Criterion 11: the first frame stepped after the key press has bar phase exactly 0.
+  const next = ticks.findIndex((t) => t.frame > keyFrame);
+  expect(next).toBeGreaterThan(0);
+  expect(ticks[next - 1]!.barPhase).toBeGreaterThan(0);
+  expect(ticks[next]!.barPhase).toBe(0);
+  expect(ticks[next]!.beat).toBe(0);
   // Phase never moves backwards except at the reset.
-  for (let i = 1; i < ticks.length; i++) if (i !== n + reset) expect(ticks[i]![0]!).toBeGreaterThanOrEqual(ticks[i - 1]![0]!);
+  for (let i = 1; i < ticks.length; i++) if (i !== next) expect(ticks[i]!.beat).toBeGreaterThanOrEqual(ticks[i - 1]!.beat);
 
   await page.evaluate(() => (window as unknown as { __pp: { live: { stopMidiClock(): void } } }).__pp.live.stopMidiClock());
   await expect.poll(async () => (await stats(page)).clock, { timeout: 5_000 }).toBe('holding');

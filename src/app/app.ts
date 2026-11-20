@@ -4,6 +4,8 @@ import {
   sampleToFrame,
   type ParamRegistry,
   type PoseFrame,
+  type PoseInputFrame,
+  type PoseProvider,
   type Preset,
 } from '../core';
 import { OfflineFeatureSource } from '../audio';
@@ -37,11 +39,12 @@ import {
   type RenderTarget,
   type VideoEndMode,
 } from '../offline';
+import { SyntheticPose } from '../particles';
 import { IdbPoseCacheStore, MediaPipePoseProvider, smoothingFromParams, type PoseCacheStore } from '../pose';
 import { MidiClockSource, OfflineMusicalTimeSource, listMidiInputs, requestMidiAccess } from '../time';
 import { AppShell, type AppMode } from '../ui';
 import { MediaController } from './media';
-import { renderProject, type ProjectRenderResult } from './offlineProject';
+import { renderProject, type ProjectRenderOptions, type ProjectRenderResult } from './offlineProject';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
   const e = document.getElementById(id);
@@ -396,6 +399,7 @@ export async function createApp(registry: ParamRegistry) {
     profile?: boolean;
     probeRandom?: boolean;
     onFrame?: (f: number, pose: PoseFrame) => void;
+    poseInner?: ProjectRenderOptions['poseInner'];
   }
   const runRender = async (o: RunRenderOptions): Promise<ProjectRenderResult> => {
     if (rendering) throw new Error('a render is already running');
@@ -431,6 +435,7 @@ export async function createApp(registry: ParamRegistry) {
         profile: o.profile,
         probeRandom: o.probeRandom,
         onFrame: o.onFrame,
+        poseInner: o.poseInner,
       });
       renderStatus.textContent =
         `Done: ${r.frames} frames in ${fmtTime(r.elapsedSec)} (${r.renderFps.toFixed(1)} fps)\n` +
@@ -582,6 +587,10 @@ export interface TestRenderOptions {
   recordFrames?: boolean;
   /** Clear the pose cache for this video first. */
   clearCache?: boolean;
+  /** Deterministic synthetic poses behind the real cache + smoothing instead of MediaPipe (long-render tests). */
+  syntheticPose?: boolean;
+  /** Sample [frame, usedJSHeapSize, ms since start] every N frames (after gc() when exposed). */
+  memoryEvery?: number;
 }
 
 export interface TestRenderResult extends Omit<ProjectRenderResult, 'hashes'> {
@@ -589,6 +598,7 @@ export interface TestRenderResult extends Omit<ProjectRenderResult, 'hashes'> {
   poseTs: number[];
   present: number[];
   onset: number[];
+  memory: [number, number, number][];
 }
 
 interface HookDeps {
@@ -608,11 +618,24 @@ interface HookDeps {
     profile?: boolean;
     probeRandom?: boolean;
     onFrame?: (f: number, pose: PoseFrame) => void;
+    poseInner?: ProjectRenderOptions['poseInner'];
   }) => Promise<ProjectRenderResult>;
   startLive: (o?: { audio?: 'device' | 'oscillator' | 'none' }) => Promise<void>;
   stopLive: () => void;
   applyMode: (m: AppMode) => Promise<void>;
 }
+
+/** SyntheticPose indexed by source timestamp (30 fps source), standing in for MediaPipe. */
+class SyntheticPoseProvider implements PoseProvider {
+  private readonly gen = new SyntheticPose({ fps: 30 });
+  async init(): Promise<void> {}
+  async detect(_frame: PoseInputFrame, ts: number): Promise<PoseFrame> {
+    return { ...this.gen.at(Math.round((ts * 30) / 1e6)), sourceTimestampUs: ts };
+  }
+  dispose(): void {}
+}
+
+type MemPerf = Performance & { memory?: { usedJSHeapSize: number } };
 
 function synthSong(seconds: number, sampleRate = 48_000) {
   const n = Math.round(seconds * sampleRate);
@@ -687,6 +710,16 @@ function createTestHooks(d: HookDeps) {
     const project = await media.project();
     const feats = new OfflineFeatureSource(project.featuresAt(output.fps));
     const onset: number[] = [];
+    const memory: [number, number, number][] = [];
+    const gc = (globalThis as { gc?: () => void }).gc;
+    const t0 = performance.now();
+    const sample = (f: number) => {
+      gc?.();
+      const m = (performance as MemPerf).memory;
+      if (m) memory.push([f, m.usedJSHeapSize, performance.now() - t0]);
+    };
+    const record = t.recordFrames;
+    const memEvery = t.memoryEvery ?? 0;
     const r = await d.runRender({
       target,
       output,
@@ -694,17 +727,21 @@ function createTestHooks(d: HookDeps) {
       hashFrames: t.hashFrames,
       profile: t.profile,
       probeRandom: t.probeRandom,
-      onFrame: t.recordFrames
+      poseInner: t.syntheticPose ? { provider: new SyntheticPoseProvider(), modelId: 'synthetic-pose' } : undefined,
+      onFrame: record || memEvery
         ? (f, pose) => {
+            if (memEvery && f % memEvery === 0) sample(f);
+            if (!record) return;
             poseTs.push(pose.sourceTimestampUs);
             present.push(pose.present ? 1 : 0);
             onset.push(feats.at(makeFrameClock(f, output.fps)).onset);
           }
         : undefined,
     });
+    if (memEvery) sample(r.frames);
     const mt = target as RenderTarget & { buffer?: () => ArrayBuffer | null };
     lastMemory = mt.buffer?.() ?? null;
-    return { ...r, poseTs, present, onset };
+    return { ...r, poseTs, present, onset, memory };
   }
 
   async function read(name: string | null, offset: number, length: number): Promise<string> {
@@ -735,9 +772,9 @@ function createTestHooks(d: HookDeps) {
   }
 
   /** Engine ticks with the song position at that tick (preview checks). */
-  let recorded: { frame: number; songTime: number; onset: number; barPhase: number; present: boolean }[] = [];
+  let recorded: { frame: number; songTime: number; onset: number; barPhase: number; beat: number; present: boolean }[] = [];
   const recorder = (t: EngineTick) =>
-    recorded.push({ frame: t.frameIndex, songTime: d.media.songTime, onset: t.features.onset, barPhase: t.musical.barPhase, present: t.pose.present });
+    recorded.push({ frame: t.frameIndex, songTime: d.media.songTime, onset: t.features.onset, barPhase: t.musical.barPhase, beat: t.musical.beat, present: t.pose.present });
   const ticks = {
     start() {
       recorded = [];

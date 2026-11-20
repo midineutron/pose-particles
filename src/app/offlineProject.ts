@@ -108,6 +108,11 @@ export interface ProjectRenderOptions {
   readonly target: RenderTarget;
   readonly poseStore: PoseCacheStore;
   readonly poseConfig?: Partial<MediaPipePoseConfig>;
+  /**
+   * Replaces MediaPipe as the provider behind the cache + smoothing (tests:
+   * long renders without hours of inference). `modelId` keys its cache entries.
+   */
+  readonly poseInner?: { readonly provider: PoseProvider; readonly modelId: string };
   /** Canvas to render into (sized to the output); a detached one is created if omitted. */
   readonly canvas?: HTMLCanvasElement;
   readonly signal?: AbortSignal;
@@ -199,8 +204,11 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
             },
           } as unknown as VideoFrameSource)
         : src;
-      const mp = new MediaPipePoseProvider(o.poseConfig);
-      cached = new CachedPoseProvider(mp, o.poseStore, project.videoHash ?? 'unhashed', mp.modelId);
+      const inner = o.poseInner ?? (() => {
+        const mp = new MediaPipePoseProvider(o.poseConfig);
+        return { provider: mp, modelId: mp.modelId };
+      })();
+      cached = new CachedPoseProvider(inner.provider, o.poseStore, project.videoHash ?? 'unhashed', inner.modelId);
       const smoothing = smoothingFromParams({ ...registry.defaults(), ...preset.params });
       timedPose = new TimedPoseProvider(new SmoothedPoseProvider(cached, smoothing, fps));
       await timedPose.init({ maxPeople: 1, segmentation: true });
