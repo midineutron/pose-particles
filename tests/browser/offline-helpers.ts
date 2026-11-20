@@ -8,10 +8,10 @@ import type { TestRenderOptions, TestRenderResult } from '../../dev/offline';
 // Not under test-results/: Playwright cleans that directory asynchronously at run start.
 export const OUT_DIR = 'fixtures-out/offline-out';
 
-/** Sync fixtures: flash at 5.000 s + click at 5.000 s, and a click at 5.200 s for the offset test. */
-export function ensureSyncFixtures(): { video: string; click: string; clickShifted: string } {
+/** Sync fixtures: flash at 5.000 s + click at 5.000 s (WAV and AAC .m4a), and a click at 5.200 s for the offset test. */
+export function ensureSyncFixtures(): { video: string; click: string; clickM4a: string; clickShifted: string } {
   const gen = (out: string, at: string) => {
-    if (!existsSync(join(out, 'sync-click-48000.wav'))) {
+    if (!existsSync(join(out, 'sync-click-48000.m4a'))) {
       execFileSync('node', ['scripts/fixtures/sync-fixture.mjs', '--out', out, '--fps', '30', '--at', at], { stdio: 'inherit' });
     }
   };
@@ -20,19 +20,20 @@ export function ensureSyncFixtures(): { video: string; click: string; clickShift
   return {
     video: '/fixtures-out/offline-sync/sync-flash-30fps.mp4',
     click: '/fixtures-out/offline-sync/sync-click-48000.wav',
+    clickM4a: '/fixtures-out/offline-sync/sync-click-48000.m4a',
     clickShifted: '/fixtures-out/offline-shift/sync-click-48000.wav',
   };
 }
 
-/** Low-cost long source: 320x180 30 fps test pattern. */
-export function ensureLongVideo(seconds: number): string {
+/** Low-cost long source: 320x180 test pattern (30 fps unless given). */
+export function ensureLongVideo(seconds: number, fps = 30): string {
   const dir = 'fixtures-out/offline-long';
-  const file = join(dir, `long-${seconds}s.mp4`);
+  const file = join(dir, `long-${seconds}s${fps === 30 ? '' : `-${fps}fps`}.mp4`);
   if (!existsSync(file)) {
     mkdirSync(dir, { recursive: true });
     execFileSync('ffmpeg', [
       '-y', '-hide_banner', '-loglevel', 'error',
-      '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=30:d=${seconds}`,
+      '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=${fps}:d=${seconds}`,
       '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-g', '60', file,
     ]);
   }

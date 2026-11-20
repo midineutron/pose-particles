@@ -8,7 +8,9 @@
  * Usage: node scripts/fixtures/sync-fixture.mjs [--out fixtures-out] [--fps 30] [--sr 48000]
  *        [--duration 10] [--at 5] [--size 640x360]
  * Requires ffmpeg on PATH for the video. The WAV is written directly (no ffmpeg).
- * Outputs: <out>/sync-flash-<fps>fps.mp4, <out>/sync-click-<sr>.wav
+ * Outputs: <out>/sync-flash-<fps>fps.mp4, <out>/sync-click-<sr>.wav, and the same click as
+ * AAC in <out>/sync-click-<sr>.m4a (ffmpeg's encoder: priming trimmed by an edit list, like
+ * iTunes files; decoders that ignore it hear the click ~1024 samples late).
  */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -75,5 +77,12 @@ execFileSync('ffmpeg', [
   videoPath,
 ], { stdio: 'inherit' });
 
+const m4aPath = join(out, `sync-click-${sr}.m4a`);
+execFileSync('ffmpeg', [
+  '-y', '-hide_banner', '-loglevel', 'error',
+  '-i', wavPath, '-c:a', 'aac', '-b:a', '192k', m4aPath,
+], { stdio: 'inherit' });
+
 console.log(`wrote ${videoPath} (white frame ${flashFrame} at ${at.toFixed(3)} s)`);
 console.log(`wrote ${wavPath} (click at sample ${clickSample} = ${at.toFixed(3)} s)`);
+console.log(`wrote ${m4aPath} (AAC, same click)`);

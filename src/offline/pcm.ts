@@ -23,35 +23,44 @@ export function planarSlice(pcm: SongPcm, start: number, end: number): Float32Ar
   return out;
 }
 
-/** Decode a song file at its native sample rate via mediabunny (WAV, MP3, AAC, FLAC, ...). */
+/**
+ * Decode a song file at its native sample rate via mediabunny (WAV, MP3, AAC, FLAC, ...).
+ * Decoded chunks are placed by their timestamps on a [0, track duration) grid:
+ * AAC priming packets come out with negative timestamps (mediabunny applies the
+ * MP4 edit list), so samples before t = 0 are dropped, and the trailing padding
+ * past the (edit-list) duration is cut. That matches what HTMLAudioElement plays
+ * in preview, so an A/V offset calibrated there holds in the render.
+ */
 export async function decodeSong(file: Blob): Promise<SongPcm> {
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const track = await input.getPrimaryAudioTrack();
     if (!track) throw new Error('no audio track');
-    const parts: Float32Array[][] = [];
-    let total = 0;
+    const durationSec = await track.computeDuration();
+    let channels: Float32Array[] | null = null;
     let sampleRate = 0;
-    let numberOfChannels = 0;
+    let total = 0;
     for await (const s of new AudioSampleSink(track).samples()) {
-      sampleRate = s.sampleRate;
-      numberOfChannels = s.numberOfChannels;
-      const planes: Float32Array[] = [];
-      for (let ch = 0; ch < s.numberOfChannels; ch++) {
-        const p = new Float32Array(s.numberOfFrames);
-        s.copyTo(p, { planeIndex: ch, format: 'f32-planar' });
-        planes.push(p);
+      try {
+        if (!channels) {
+          sampleRate = s.sampleRate;
+          total = Math.round(durationSec * sampleRate);
+          channels = Array.from({ length: s.numberOfChannels }, () => new Float32Array(total));
+        }
+        const start = Math.round(s.timestamp * sampleRate);
+        const from = Math.max(0, -start);
+        const to = Math.min(s.numberOfFrames, total - start);
+        if (to <= from) continue;
+        const plane = new Float32Array(s.numberOfFrames);
+        for (let ch = 0; ch < channels.length; ch++) {
+          s.copyTo(plane, { planeIndex: Math.min(ch, s.numberOfChannels - 1), format: 'f32-planar' });
+          channels[ch]!.set(plane.subarray(from, to), start + from);
+        }
+      } finally {
+        s.close();
       }
-      total += s.numberOfFrames;
-      parts.push(planes);
-      s.close();
     }
-    const channels = Array.from({ length: numberOfChannels }, () => new Float32Array(total));
-    let at = 0;
-    for (const planes of parts) {
-      planes.forEach((p, ch) => channels[ch]!.set(p, at));
-      at += planes[0]!.length;
-    }
+    if (!channels) throw new Error('no audio samples decoded');
     return pcmFromChannels(channels, sampleRate);
   } finally {
     input.dispose();
