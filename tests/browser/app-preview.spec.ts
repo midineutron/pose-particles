@@ -41,6 +41,13 @@ test('preview: pre-pass features by audio time, manual-BPM phase, no body before
   await expect.poll(() => pp<string>(page, 'return pp.engine.state;'), { timeout: 30_000 }).toBe('running');
   expect(await pp(page, 'return pp.engine.currentConfig.count;')).toBe(100_000);
 
+  // Warm up: the pose model loads on the first video frame (download + init, 1-3 s on a fresh context),
+  // so play inside the video once until a detection lands; the measured pass below then sees steady-state latency.
+  await pp(page, `pp.media.seek(1.2);`);
+  await page.click('#play');
+  await expect.poll(() => pp<number>(page, 'return pp.tracker.stats.detections;'), { timeout: 30_000 }).toBeGreaterThan(0);
+  await page.click('#play');
+
   // Video delayed by 1 s: no body before song time 1.0, a body (async pose) after it.
   const a = await playUntil(page, 0, 2.2);
   expect(a.length).toBeGreaterThan(60);
