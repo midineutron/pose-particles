@@ -4,6 +4,77 @@ Browser tool that turns a person in video into a 2D GPU particle cloud built aro
 
 Target: Chrome on MacBook Pro M1 Max.
 
+## Using the app
+
+```sh
+npm install && npm run dev      # open http://localhost:5173 in Chrome
+# or a static build:
+npm run build && npm run preview
+```
+
+Chrome only (WebGPU, WebCodecs, File System Access, Web MIDI). Pose detection loads the
+MediaPipe wasm and model from Google's CDNs on first use (internet needed; a few seconds).
+
+The top-left buttons switch modes; the right-hand pane holds the visual params, the mapping
+editor (any audio feature or beat/bar phase -> any param, with range and curve), the preset
+library (save / load / import / export JSON) and the manual BPM for offline and preview.
+
+### Offline (frame-exact MP4)
+
+1. **Media**: pick a song (it sets the length) and a video with one person in it.
+2. Line up the video with the music: Play, scrub, and adjust **A/V offset** (ms; > 0 delays the
+   video; nudge buttons). Before the video starts there is no body; after it ends the last frame
+   holds, or it loops (**Video end**).
+3. Set the BPM / downbeat (only tempo-synced mappings use them), pick a preset.
+4. Choose **Output** (1920x1080 or 1080x1920, 30 or 60 fps) and **Particles** (default 1M), then
+   **Render to file...** and pick where to save. Progress, speed and ETA are shown; **Cancel**
+   removes the partial file.
+
+The first render of a video runs pose detection once per source frame and caches it in IndexedDB
+(about 2.5 KB per frame); later renders of the same video (any preset, any output) reuse it and
+are several times faster. **Clear pose cache** drops it for the current video. The same song,
+video, offset and preset always produce the same frames.
+
+### Live
+
+Press **Start live** (Chrome asks for camera and microphone access), then pick the camera, the
+audio input (or the test oscillator) and, after **Enable MIDI**, the MIDI input that sends clock.
+Choices persist. The readout shows camera / audio / MIDI status, BPM, pose rate and frame times.
+
+- Pose runs in a worker at the camera's pace (~25-35 Hz); the 60 Hz engine always uses the latest pose.
+- MIDI clock (24 PPQN) drives tempo-synced effects only. If the clock stops, the last BPM is held
+  and the readout shows a warning.
+- GPU device lost: the renderer rebuilds itself and continues (typically well under a second).
+  Camera unplugged or stalled: the last pose holds, audio keeps driving the particles, and the
+  camera reconnects when it comes back.
+
+### Preview
+
+Plays the Media song + video in real time through the live engine, reading the offline audio
+analysis by playback position and the manual BPM. Use it to try presets and mappings; it is not
+frame-exact (render in Offline for that).
+
+### Keys
+
+| Key | Action |
+| --- | --- |
+| F | Fullscreen output (controls are not shown in fullscreen) |
+| H | Hide / show all controls |
+| Space | Offline / Preview: play / pause. Live: downbeat (bar phase 0 on the next frame) |
+| B | Live: downbeat |
+
+### Known limitations
+
+- Chrome on an M1 Max class Mac is the target; other GPUs work but are untested. No WebGL fallback.
+- One person. Pose quality depends on the video: small, occluded or cut-off bodies give ragged masks.
+- A first (uncached) render is dominated by pose detection: about 60 ms per 1080p source frame,
+  so a 4-minute 30 fps video adds about 7 minutes on top of the render itself.
+- A failed or cancelled render starts over (no resume). Output streams to disk; memory stays flat.
+- Preview and Live are not deterministic (real-time input); only Offline is frame-exact.
+- Audio loudness is RMS (not K-weighted). Live audio features use rolling auto-gain, so quiet
+  passages are boosted after a few seconds.
+- The video layer, bone-capsule blend, masked video, WebGL2 and 4K output are not in this version.
+
 ## Development
 
 Requirements:
@@ -36,8 +107,28 @@ control that injects `Math.random` and must produce different hashes.
 - `HARNESS_QUERY='frames=300&count=1000000&width=1920&height=1080&seed=7' npx playwright test -g identical`
   runs a heavier pass.
 
+### End-to-end tests (real app pipeline)
+
+These drive the app (`index.html`, `window.__pp` hooks) with the real modules. They need network
+access for the MediaPipe CDN and download a public MediaPipe sample photo to build a person clip.
+
+| Spec | What it proves |
+| --- | --- |
+| `app-offline.spec.ts` | Criteria 1, 6, 7 (identical hashes, zero inference on re-render, preset save -> reload -> load), 2, 3, 8 (sync fixture, ffprobe) |
+| `app-live.spec.ts` | Fake camera (person) + oscillator + synthetic MIDI at 1080p / 100k: frame time p50/p99, device-lost recovery, camera loss, downbeat, clock dropout |
+| `app-preview.spec.ts` | Preview reads the offline features by audio time; no body before the offset video start |
+| `app-build.spec.ts` | AudioWorklet and pose worker load from the production bundle (`PW_PREVIEW=1`) |
+| `app-perf.spec.ts` | Criterion 5 measurement (`PERF=1`) |
+
+```sh
+PW_PREVIEW=1 npx playwright test app-build       # against vite build + preview
+LIVE_SECONDS=300 npx playwright test app-live    # criterion 9: 5-minute live run
+PERF=1 PERF_SECONDS=30 npx playwright test app-perf   # criterion 5: 1080p60, 1M, extrapolated to 4 min
+```
+
 ### Layout
 
 `src/core` holds the shared contracts and determinism rules: read `src/core/README.md` first.
-Feature modules: `time/ pose/ audio/ particles/ post/ mapping/ offline/ live/ ui/`. `src/dev` holds
-the placeholder test scene and harness page.
+Feature modules: `time/ pose/ audio/ particles/ post/ mapping/ offline/ live/ ui/`; `src/app` wires
+them into the app (offline render pipeline, media, mode switching). `src/dev` holds the placeholder
+test scene and harness page; `dev/*.html` are per-module debug pages.

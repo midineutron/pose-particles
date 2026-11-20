@@ -1,6 +1,6 @@
 /**
- * App shell: mode switcher (offline / live / preview) with one placeholder
- * panel per mode, the Tweakpane control pane, and a fullscreen toggle for the
+ * App shell: mode switcher (offline / live / preview) with one panel per
+ * mode (filled by src/app), the Tweakpane control pane, and a fullscreen toggle for the
  * output stage. The output stage and the controls are separate elements so
  * live projection can show the canvas alone (fullscreen the stage, or hide
  * the controls with H).
@@ -93,7 +93,7 @@ export class AppShell {
     return () => this.modeListeners.delete(fn);
   }
 
-  /** Placeholder panel element for a mode; integration mounts the real offline / live / preview UI here. */
+  /** Panel element for a mode (index.html; wired by src/app/app.ts). */
   modePanel(mode: AppMode): HTMLElement {
     return this.el(`#mode-panels [data-mode="${mode}"]`);
   }

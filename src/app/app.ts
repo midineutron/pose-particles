@@ -145,7 +145,7 @@ export async function createApp(registry: ParamRegistry) {
 
   // ---------- Live inputs ----------
   const camera = new CameraInput((s, d) => {
-    if (s === 'ok') attachTracker(camera.video, 'wallclock');
+    if (s === 'ok' && shell.mode === 'live') attachTracker(camera.video, 'wallclock');
     liveStatus.camera = d ? `${s} (${d})` : s;
   });
   $('sources').append(camera.video);
@@ -240,9 +240,11 @@ export async function createApp(registry: ParamRegistry) {
     liveStatus.started = false;
     camera.stop();
     audioIn.stop();
-    attachTracker(null, 'wallclock');
-    tracker.clear();
-    if (shell.mode === 'live') engine.stop();
+    if (shell.mode === 'live') {
+      attachTracker(null, 'wallclock');
+      tracker.clear();
+      engine.stop();
+    }
     $<HTMLButtonElement>('live-start').disabled = false;
     $<HTMLButtonElement>('live-stop').disabled = true;
   };
@@ -468,8 +470,9 @@ export async function createApp(registry: ParamRegistry) {
     $('media').hidden = mode === 'live';
     hint.textContent = '';
     if (mode === 'offline') {
+      // Nothing real-time runs here: the GPU and the pose model belong to the render.
       engine.stop();
-      if (trackerVideo?.el === media.video) attachTracker(null, 'media');
+      attachTracker(null, 'media');
       if (!media.ready) hint.textContent = 'Offline: pick a song and a video in Media.';
       return;
     }
