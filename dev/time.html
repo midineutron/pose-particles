@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>pose-particles: MIDI clock</title>
+    <style>
+      body { margin: 16px; background: #111; color: #ddd; font: 14px system-ui, sans-serif; }
+      #bpm { font-size: 48px; font-variant-numeric: tabular-nums; }
+      .bar { height: 16px; background: #333; width: 400px; margin: 4px 0; }
+      .bar i { display: block; height: 100%; background: #4c4; }
+      #status.holding { color: #fc3; }
+      #status.none { color: #888; }
+      .beats span { display: inline-block; width: 40px; height: 40px; margin-right: 6px; background: #333; }
+      .beats span.on { background: #fff; }
+    </style>
+  </head>
+  <body>
+    <div><label>MIDI input <select id="inputs"><option value="">(none)</option></select></label> <span id="err"></span></div>
+    <div id="bpm">---</div>
+    <div>status: <b id="status">none</b> <span id="warn"></span> &nbsp; drifts: <span id="drifts">0</span> &nbsp; ticks: <span id="ticks">0</span></div>
+    <div>beat phase</div><div class="bar"><i id="beatPhase"></i></div>
+    <div>bar phase</div><div class="bar"><i id="barPhase"></i></div>
+    <div class="beats" id="beats"><span></span><span></span><span></span><span></span></div>
+    <p>Press <b>space</b> (or <button id="reset">reset</button>) on the downbeat.</p>
+    <script type="module" src="./time.ts"></script>
+  </body>
+</html>
