@@ -96,6 +96,33 @@ export class VideoFrameSource {
     return this.endUs - this.firstUs;
   }
 
+  /** Number of frames in the track (from the container index; no decode). */
+  async frameCount(): Promise<number> {
+    return (await this.track.computePacketStats()).packetCount;
+  }
+
+  /**
+   * Every source frame in presentation order from the first, on its own decode
+   * stream (independent of frameAt()). Each frame is borrowed until the
+   * iteration advances and is closed then, or when the loop exits early.
+   */
+  async *frames(): AsyncGenerator<{ frame: VideoFrame; timestampUs: number }> {
+    const src = trackSource(this.track, this.firstUs / 1e6);
+    try {
+      for (;;) {
+        const it = await src.next();
+        if (!it) return;
+        try {
+          yield it;
+        } finally {
+          src.close(it);
+        }
+      }
+    } finally {
+      await src.stop?.();
+    }
+  }
+
   /** Latest frame at or before source time tUs (monotonic queries only). */
   async frameAt(tUs: number): Promise<SourceFrame | null> {
     if (tUs < this.lastQueryUs) throw new RangeError(`non-monotonic source time ${tUs} < ${this.lastQueryUs}`);

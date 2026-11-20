@@ -39,7 +39,7 @@ test('criteria 1, 6, 7 end-to-end: deterministic hashes, cached pose, preset rou
   // Run 1: cold pose cache -> one inference per source frame.
   const r1 = await appRender(page, { ...base, clearCache: true });
   expect(r1.frames).toBe(60);
-  expect(r1.inferenceCalls).toBe(60); // 30 fps source, 2 s: once per source frame
+  expect(r1.inferenceCalls).toBe(60); // pre-pass: 30 fps source, 2 s needed: once per source frame
   expect(r1.hashes).toHaveLength(60);
   expect(new Set(r1.hashes).size).toBeGreaterThan(50); // frames actually change
 
@@ -105,8 +105,10 @@ test('criteria 2, 3, 8 through the app pipeline: sync fixture at 1080p30', async
   });
   // Criterion 2: frame count = ceil(audio duration * fps) (10 s @ 48 kHz).
   expect(r.frames).toBe(Math.ceil((10 * 48_000 * fps) / 48_000));
-  // Pose ran once per source frame (30 fps source, 10 s) on the first render, or came from the cache.
-  expect(r.inferenceCalls + r.cacheHits).toBe(300);
+  // Pose pre-pass: once per source frame (30 fps source, 10 s) on a cold cache, or nothing; the
+  // render then reads every source frame from the cache.
+  expect([0, 300]).toContain(r.inferenceCalls);
+  expect(r.cacheHits).toBe(300);
 
   const path = await saveAppOutput(page, 'app-sync-1080p30.mp4', r.bytes, 'app-sync-1080p30.mp4');
   const streams = ffprobe(path);

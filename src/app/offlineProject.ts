@@ -4,17 +4,21 @@
  *
  *   song PCM -> audio pre-pass -> OfflineFeatureSource
  *   manual BPM + downbeat -> OfflineMusicalTimeSource
+ *   video -> pose pre-pass: MediaPipePoseProvider over every source frame in order -> IndexedDB
  *   video -> VideoFrameSource (VFR, offset, hold/loop)
- *        -> SmoothedPoseProvider(CachedPoseProvider(MediaPipePoseProvider, IndexedDB))
+ *        -> SmoothedPoseProvider(CachedPoseProvider(read-only, IndexedDB))
  *   preset + mappings -> resolveParams per frame
  *   -> PoseParticleSim at the output size -> Mp4EncoderSink (H.264 + AAC) -> target
  *
- * Pose runs once per distinct source frame (renderOffline tracks the source
- * frame serial); the cache is keyed by the raw source timestamp. Wall clock is
- * read only for progress and the optional profile, never by the sim.
+ * Pose runs in a pre-pass before the render (runPosePrepass): one tracker pass
+ * over the source frames from the first, so the cache, keyed by the raw source
+ * timestamp, holds the same detections whatever was rendered before (cancelled
+ * renders, other fps, other offsets). The render only reads the cache. Wall
+ * clock is read only for progress and the optional profile, never by the sim.
  */
 import type * as THREE from 'three/webgpu';
 import {
+  frameCountForSamples,
   sha256Hex,
   type FrameClock,
   type FrameSink,
@@ -33,6 +37,7 @@ import {
   VideoFrameSource,
   offsetMsToUs,
   renderOffline,
+  sourceTimeUs,
   type OutputPreset,
   type RenderProgress,
   type RenderResult,
@@ -45,6 +50,7 @@ import {
   CachedPoseProvider,
   MediaPipePoseProvider,
   SmoothedPoseProvider,
+  runPosePrepass,
   smoothingFromParams,
   type MediaPipePoseConfig,
   type PoseCacheStore,
@@ -116,20 +122,40 @@ export interface ProjectRenderOptions {
   /** Canvas to render into (sized to the output); a detached one is created if omitted. */
   readonly canvas?: HTMLCanvasElement;
   readonly signal?: AbortSignal;
+  /** Render progress (output frames). Starts after the pose pre-pass. */
   readonly onProgress?: (p: RenderProgress) => void;
+  /**
+   * Pose pre-pass progress, in source frames (totalFrames is estimated from the
+   * container index). Only called when the pre-pass runs, i.e. the cache does
+   * not already hold a finished pass for this video + model; it always runs
+   * before any onProgress call.
+   */
+  readonly onPoseProgress?: (p: RenderProgress) => void;
   /** Called after each frame is stepped, before encode (tests: sync checks). */
   readonly onFrame?: (frameIndex: number, pose: PoseFrame, clock: FrameClock) => void;
-  /** SHA-256 of every pre-encode frame (sim.readPixels), in result.hashes. Slow at 1080p. */
+  /** SHA-256 of every captured frame (the VideoFrame handed to the encoder, as RGBA), in result.hashes. Slow at 1080p. */
   readonly hashFrames?: boolean;
   /** Per-stage timing (adds a GPU sync per frame). */
   readonly profile?: boolean;
-  /** Teeth check only: perturb features with Math.random, which must break determinism. */
+  /** Teeth check only (dev builds; ignored in production): perturb features with Math.random, which must break determinism. */
   readonly probeRandom?: boolean;
 }
 
+export interface PosePrepassInfo {
+  /** False when the cache already held a finished pre-pass for this video + model. */
+  readonly ran: boolean;
+  /** Source frames detected (= inference calls). */
+  readonly frames: number;
+  readonly elapsedSec: number;
+}
+
 export interface ProjectRenderResult extends RenderResult {
+  /** Model inferences (all in the pre-pass; the render itself only reads the cache). */
   readonly inferenceCalls: number;
   readonly cacheHits: number;
+  readonly posePrepass: PosePrepassInfo | null;
+  /** AAC encoder priming in samples, as measured and as applied (clamped to [0, 4096]). */
+  readonly aacPriming: { readonly measured: number; readonly applied: number } | null;
   readonly hashes: string[];
   readonly codec: string;
   readonly bytes: number;
@@ -158,6 +184,18 @@ class TimedPoseProvider implements PoseProvider {
   }
 }
 
+/** SHA-256 of a captured frame as RGBA (closes it). */
+async function hashVideoFrame(vf: VideoFrame): Promise<string> {
+  try {
+    const opts = { format: 'RGBA' } as VideoFrameCopyToOptions;
+    const buf = new Uint8Array(vf.allocationSize(opts));
+    await vf.copyTo(buf, opts);
+    return await sha256Hex(buf);
+  } finally {
+    vf.close();
+  }
+}
+
 export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRenderResult> {
   const { project, output, registry, preset } = o;
   const { width, height, fps } = output;
@@ -167,30 +205,80 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
   const t0 = performance.now();
 
   const featureSource = new OfflineFeatureSource(project.featuresAt(fps));
-  const features = o.probeRandom
-    ? { at: (c: FrameClock) => ({ ...featureSource.at(c), low: featureSource.at(c).low + Math.random() * 1e-3 }) }
-    : featureSource;
+  // Dev-only teeth probe: production builds drop this branch, so Math.random never reaches a render.
+  const features =
+    import.meta.env.DEV && o.probeRandom
+      ? { at: (c: FrameClock) => ({ ...featureSource.at(c), low: featureSource.at(c).low + Math.random() * 1e-3 }) }
+      : featureSource;
   const m = o.musical;
   const musical = new OfflineMusicalTimeSource(m.bpm, m.downbeatOffsetMs, m.beatsPerBar);
   const params = (clock: FrameClock) =>
     resolveParams(registry, { params: preset.params, mappings: preset.mappings, features: features.at(clock), musical: musical.at(clock) });
+  const avOffsetUs = offsetMsToUs(o.offsetMs);
 
   let renderer: THREE.WebGPURenderer | null = null;
   let sim: PoseParticleSim | null = null;
   let source: VideoFrameSource | null = null;
   let cached: CachedPoseProvider | null = null;
   let timedPose: TimedPoseProvider | null = null;
+  let posePrepass: PosePrepassInfo | null = null;
   try {
-    renderer = await createRenderer(canvas, width, height);
-    const device = (renderer.backend as unknown as { device: GPUDevice }).device;
-    sim = new PoseParticleSim();
-    await sim.init({ renderer }, { count: o.count, width, height, seed: preset.seed });
-
     let video: VideoFrameSource | null = null;
     let decodeMs = 0;
     if (project.video) {
       source = await VideoFrameSource.open(project.video, o.endMode);
       const src = source;
+
+      // Pose pre-pass: fill the cache in source order before rendering anything.
+      const inner = o.poseInner ?? (() => {
+        const mp = new MediaPipePoseProvider(o.poseConfig);
+        return { provider: mp, modelId: mp.modelId };
+      })();
+      const videoHash = project.videoHash ?? 'unhashed';
+      const poseOptions = { maxPeople: 1, segmentation: true };
+      const totalFrames = frameCountForSamples(project.song.sampleCount, fps, project.song.sampleRate);
+      const untilUs = o.endMode === 'loop' ? Infinity : sourceTimeUs(totalFrames - 1, fps, avOffsetUs);
+      const p0 = performance.now();
+      let estimate = 0;
+      try {
+        const r = await runPosePrepass({
+          store: o.poseStore,
+          videoHash,
+          modelId: inner.modelId,
+          provider: inner.provider,
+          options: poseOptions,
+          untilUs,
+          signal: o.signal,
+          frames: () => {
+            // Progress estimate only; a failure here just leaves totalFrames = framesDone.
+            src.frameCount().then(
+              (n) => {
+                const span = src.durationUs > 0 ? (untilUs - src.firstUs) / src.durationUs : 1;
+                estimate = Math.max(1, Math.ceil(n * Math.min(1, Math.max(0, span))));
+              },
+              () => {},
+            );
+            return src.frames();
+          },
+          onFrame: o.onPoseProgress
+            ? (done) => {
+                const elapsedSec = (performance.now() - p0) / 1000;
+                const total = Math.max(done, estimate);
+                const rate = elapsedSec > 0 ? done / elapsedSec : 0;
+                o.onPoseProgress!({ framesDone: done, totalFrames: total, elapsedSec, renderFps: rate, etaSec: rate > 0 ? (total - done) / rate : Infinity });
+              }
+            : undefined,
+        });
+        posePrepass = { ran: r.ran, frames: r.detections, elapsedSec: (performance.now() - p0) / 1000 };
+      } finally {
+        // Frees the model (MediaPipe worker) before the render allocates its GPU resources.
+        inner.provider.dispose();
+      }
+      cached = new CachedPoseProvider(inner.provider, o.poseStore, videoHash, inner.modelId, true);
+      const smoothing = smoothingFromParams({ ...registry.defaults(), ...preset.params });
+      timedPose = new TimedPoseProvider(new SmoothedPoseProvider(cached, smoothing, fps));
+      await timedPose.init(poseOptions);
+
       video = o.profile
         ? ({
             durationUs: src.durationUs,
@@ -204,33 +292,36 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
             },
           } as unknown as VideoFrameSource)
         : src;
-      const inner = o.poseInner ?? (() => {
-        const mp = new MediaPipePoseProvider(o.poseConfig);
-        return { provider: mp, modelId: mp.modelId };
-      })();
-      cached = new CachedPoseProvider(inner.provider, o.poseStore, project.videoHash ?? 'unhashed', inner.modelId);
-      const smoothing = smoothingFromParams({ ...registry.defaults(), ...preset.params });
-      timedPose = new TimedPoseProvider(new SmoothedPoseProvider(cached, smoothing, fps));
-      await timedPose.init({ maxPeople: 1, segmentation: true });
     }
 
-    const mp4 = new Mp4EncoderSink({ target: o.target, audio: project.song });
+    renderer = await createRenderer(canvas, width, height);
+    const device = (renderer.backend as unknown as { device: GPUDevice }).device;
+    sim = new PoseParticleSim();
+    await sim.init({ renderer }, { count: o.count, width, height, seed: preset.seed });
+
     const hashes: string[] = [];
+    let captured: Promise<string> | null = null;
+    const mp4 = new Mp4EncoderSink({
+      target: o.target,
+      audio: project.song,
+      // Clone the exact frame handed to the encoder; hashed below, after the sync capture.
+      onCapture: o.hashFrames ? (vf) => void (captured = hashVideoFrame(vf.clone())) : undefined,
+    });
     let simGpuMs = 0;
-    const s = sim;
     const sink: FrameSink = {
       begin: (i) => mp4.begin(i),
       async writeFrame(f) {
+        // Capture first, in the same task as sim.render(): nothing awaits before it.
+        const written = mp4.writeFrame(f);
         if (o.profile) {
           const g = performance.now();
           await device.queue.onSubmittedWorkDone();
           simGpuMs += performance.now() - g;
         }
-        // Capture into the encoder first (synchronously), then read back for hashing.
-        const written = mp4.writeFrame(f);
-        if (o.hashFrames) {
-          const px = await s.readPixels();
-          hashes.push(await sha256Hex(px.data));
+        if (captured) {
+          const h = captured;
+          captured = null;
+          hashes.push(await h);
         }
         await written;
       },
@@ -239,6 +330,7 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
     };
 
     let simCpuMs = 0;
+    const s = sim;
     const timedSim = o.profile
       ? {
           step(i: Parameters<PoseParticleSim['step']>[0]) {
@@ -260,7 +352,7 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
       fps,
       audio: project.song,
       video,
-      avOffsetUs: offsetMsToUs(o.offsetMs),
+      avOffsetUs,
       pose: timedPose,
       features,
       musical,
@@ -276,7 +368,7 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
           frames: r.frames,
           poseFrames: timedPose?.calls ?? 0,
           totalMs: performance.now() - t0,
-          poseMs: timedPose?.ms ?? 0,
+          poseMs: (timedPose?.ms ?? 0) + (posePrepass ? posePrepass.elapsedSec * 1000 : 0),
           decodeMs,
           simCpuMs,
           simGpuMs,
@@ -286,13 +378,20 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
       : null;
     return {
       ...r,
-      inferenceCalls: cached?.counters.inferenceCalls ?? 0,
+      inferenceCalls: posePrepass?.frames ?? 0,
       cacheHits: cached?.counters.hits ?? 0,
+      posePrepass,
+      aacPriming: mp4.aacPriming,
       hashes,
       codec: mp4.videoCodec,
       bytes: o.target.bytesWritten(),
       profile,
     };
+  } catch (e) {
+    // Any failure (decode, unsupported codec, renderer/sim init, pre-pass, cancel) releases the
+    // output: abort the writable and drop a new file. No-op if the sink already discarded it.
+    await o.target.discard().catch(() => {});
+    throw e;
   } finally {
     timedPose?.dispose();
     await source?.dispose();

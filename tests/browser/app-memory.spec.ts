@@ -41,7 +41,7 @@ test(`criterion 4 (app pipeline): ${MINUTES} min 1080p60 render keeps JS heap fl
     memoryEvery: FPS * 10,
   });
   expect(r.frames).toBe(seconds * FPS);
-  expect(r.cacheHits + r.inferenceCalls).toBe(seconds * 30);
+  expect(r.cacheHits).toBe(seconds * 30); // the render reads every source frame from the pre-pass cache
 
   const mb = (b: number) => b / 2 ** 20;
   const min1 = r.memory.find(([f]) => f >= 60 * FPS)!;

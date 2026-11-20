@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PERSON_STRIDE, type PoseFrame, type PoseInputFrame, type PoseProvider } from '../../src/core';
-import { CachedPoseProvider, MemoryPoseCacheStore, decodePoseFrame, downscaleMask, encodePoseFrame } from '../../src/pose';
+import { CachedPoseProvider, MemoryPoseCacheStore, decodePoseFrame, downscaleMask, encodePoseFrame, runPosePrepass } from '../../src/pose';
 
 /** Deterministic fake detector: landmark values derived from the timestamp. */
 class FakeProvider implements PoseProvider {
@@ -110,6 +110,88 @@ describe('pose cache', () => {
     expect((await c.lookup(timestamps[3]!))?.sourceTimestampUs).toBe(timestamps[3]);
     expect(await c.lookup(123)).toBeUndefined();
     expect(c.counters.inferenceCalls).toBe(0);
+  });
+});
+
+/**
+ * Tracker-like fake: each detection depends on how many frames it has seen
+ * since init(), like MediaPipe VIDEO mode (ROI from the previous frame).
+ */
+class TrackerFake implements PoseProvider {
+  private seen = 0;
+  detectCalls = 0;
+  async init(): Promise<void> {
+    this.seen = 0;
+  }
+  async detect(_frame: PoseInputFrame, ts: number): Promise<PoseFrame> {
+    this.detectCalls++;
+    const lm = new Float32Array(PERSON_STRIDE).fill(this.seen++ / 1000);
+    return { present: true, personCount: 1, landmarks: lm, mask: null, sourceTimestampUs: ts, sourceWidth: 64, sourceHeight: 36 };
+  }
+  dispose(): void {}
+}
+
+const OPTS = { maxPeople: 1, segmentation: true };
+const frames = (stopAfter = Infinity) =>
+  async function* () {
+    for (const [i, timestampUs] of timestamps.entries()) {
+      if (i >= stopAfter) throw new DOMException('cancelled', 'AbortError');
+      yield { frame: FAKE_FRAME, timestampUs };
+    }
+  };
+
+async function cachedLandmarks(store: MemoryPoseCacheStore): Promise<number[]> {
+  const c = new CachedPoseProvider(new TrackerFake(), store, 'v', 'm', true);
+  await c.init(OPTS);
+  const out: number[] = [];
+  for (const ts of timestamps) out.push((await c.detect(FAKE_FRAME, ts)).landmarks[0]!);
+  return out;
+}
+
+describe('pose pre-pass', () => {
+  const prepass = (store: MemoryPoseCacheStore, provider: PoseProvider, o: { untilUs?: number; stopAfter?: number } = {}) =>
+    runPosePrepass({ store, videoHash: 'v', modelId: 'm', provider, options: OPTS, frames: frames(o.stopAfter), untilUs: o.untilUs ?? Infinity });
+
+  it('an interrupted pre-pass restarts from frame 0: same cache as a cold pass', async () => {
+    const cold = new MemoryPoseCacheStore();
+    await prepass(cold, new TrackerFake());
+
+    const warm = new MemoryPoseCacheStore();
+    await expect(prepass(warm, new TrackerFake(), { stopAfter: 15 })).rejects.toThrow('cancelled');
+    expect(await warm.getPrepass('v', 'm')).toBeUndefined(); // no marker for a partial pass
+    const second = new TrackerFake();
+    expect(await prepass(warm, second)).toEqual({ ran: true, detections: timestamps.length });
+    expect(second.detectCalls).toBe(timestamps.length); // all of it again, not just the missing half
+    expect(await cachedLandmarks(warm)).toEqual(await cachedLandmarks(cold));
+  });
+
+  it('a finished pre-pass is reused; a longer range restarts from frame 0', async () => {
+    const store = new MemoryPoseCacheStore();
+    const half = timestamps[14]!;
+    expect(await prepass(store, new TrackerFake(), { untilUs: half })).toEqual({ ran: true, detections: 15 });
+    expect(await store.getPrepass('v', 'm')).toBe(half);
+    expect(await prepass(store, new TrackerFake(), { untilUs: timestamps[10]! })).toEqual({ ran: false, detections: 0 });
+    expect(await prepass(store, new TrackerFake())).toEqual({ ran: true, detections: timestamps.length });
+    expect(await store.getPrepass('v', 'm')).toBe(Infinity);
+    const cold = new MemoryPoseCacheStore();
+    await prepass(cold, new TrackerFake());
+    expect(await cachedLandmarks(store)).toEqual(await cachedLandmarks(cold));
+  });
+
+  it('clear() drops the marker', async () => {
+    const store = new MemoryPoseCacheStore();
+    await prepass(store, new TrackerFake());
+    await store.clear('v', 'm');
+    expect(await store.getPrepass('v', 'm')).toBeUndefined();
+    expect((await store.stats('v', 'm')).frames).toBe(0);
+  });
+
+  it('a read-only cached provider throws on a miss instead of inferring', async () => {
+    const inner = new TrackerFake();
+    const c = new CachedPoseProvider(inner, new MemoryPoseCacheStore(), 'v', 'm', true);
+    await c.init(OPTS);
+    await expect(c.detect(FAKE_FRAME, 0)).rejects.toThrow('pose cache miss');
+    expect(inner.detectCalls).toBe(0);
   });
 });
 
