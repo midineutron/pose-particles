@@ -92,6 +92,10 @@ export class PoseParticleSim implements ParticleSim {
     const { sx, sy } = imageToWorldScale(this.srcAspect || outAspect, outAspect, p('particles.fit'));
     u.imgScale.value.set(sx, sy);
     const isNew = this.tracker.update(pose, sx, sy);
+    // Placed image height / output height. Spatial params are authored for an image spanning the output
+    // height (k = 1, e.g. 16:9 in 16:9); a letterboxed image (16:9 contained in 9:16, k = 0.32) scales them
+    // so the body looks the same, only smaller, instead of 10x denser and 3x more scattered.
+    const k = sy / 2;
     this.uploadBones();
 
     const fadeIn = p('particles.fadeIn'), fadeOut = p('particles.fadeOut');
@@ -108,20 +112,20 @@ export class PoseParticleSim implements ParticleSim {
     const drag = p('particles.drag');
     u.dampHome.value = Math.exp(-drag * dt);
     u.dampFree.value = Math.exp(-drag * 0.25 * dt);
-    u.noiseAmp.value = p('particles.noiseAmp');
-    u.noiseScale.value = p('particles.noiseScale');
+    u.noiseAmp.value = p('particles.noiseAmp') * k;
+    u.noiseScale.value = p('particles.noiseScale') / k;
     u.noiseOffset.value.z = this.noisePhase;
     u.midBoost.value = 1 + p('particles.audioMid') * features.mid;
-    u.lowPush.value = p('particles.audioLow') * features.low;
-    u.highJitter.value = p('particles.audioHigh') * features.high;
-    u.onsetKick.value = p('particles.audioOnset') * features.onset;
+    u.lowPush.value = p('particles.audioLow') * features.low * k;
+    u.highJitter.value = p('particles.audioHigh') * features.high * k;
+    u.onsetKick.value = p('particles.audioOnset') * features.onset * k;
     u.ejectThreshold.value = p('particles.ejectThreshold');
     u.ejectRate.value = p('particles.ejectRate');
     u.ejectGain.value = p('particles.ejectGain');
     u.ejectSpread.value = p('particles.ejectSpread');
     u.ejectLife.value = p('particles.ejectLife');
 
-    const d = densityScales(this.count, this.height, p('particles.size'));
+    const d = densityScales(this.count, this.height, p('particles.size'), k);
     u.sizeWorld.value = d.sizeWorld;
     u.sizeVariation.value = p('particles.sizeVariation');
     u.alpha.value = p('particles.alpha') * d.alphaScale;
@@ -134,7 +138,7 @@ export class PoseParticleSim implements ParticleSim {
     if (isNew && this.tracker.present) {
       this.uploadMask(pose.mask);
       u.resample.value = p('particles.resample');
-      u.capsuleRadius.value = p('particles.capsuleRadius');
+      u.capsuleRadius.value = p('particles.capsuleRadius') * k;
       this.renderer.compute(this.kernels.rebind);
     }
     this.renderer.compute(this.kernels.step);

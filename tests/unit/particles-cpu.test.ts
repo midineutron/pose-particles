@@ -36,6 +36,17 @@ describe('densityScales', () => {
       expect(energy(n, h) / ref).toBeCloseTo(1, 6);
     }
   });
+  it('keeps energy per placed-image area constant when the image is letterboxed (16:9 in 9:16)', () => {
+    const k = (1080 / 1920) ** 2; // contained 16:9 image height / 1920 output height
+    const perImageArea = (n: number) => {
+      const s = densityScales(n, 1920, 3, k);
+      return (n * s.sizePx * s.sizePx * s.alphaScale) / (1920 * k * 1080); // image: 1080 wide, 1920k tall
+    };
+    const ref = energy(REFERENCE_PARTICLE_COUNT, 1080) * (1080 / 1920); // landscape, image = frame
+    for (const n of [REFERENCE_PARTICLE_COUNT, 1_000_000]) expect(perImageArea(n) / ref).toBeCloseTo(1, 6);
+    // Sprite world size shrinks with the image: 2 * sizePx / heightPx.
+    expect(densityScales(REFERENCE_PARTICLE_COUNT, 1920, 3, k).sizeWorld / densityScales(REFERENCE_PARTICLE_COUNT, 1080, 3).sizeWorld).toBeCloseTo(k, 6);
+  });
   it('never rasterizes below the minimum sprite size', () => {
     expect(densityScales(1_000_000, 1080, 3).sizePx).toBe(MIN_SPRITE_PX);
     expect(densityScales(1_000_000, 1080, 3).alphaScale).toBeLessThan(1);
