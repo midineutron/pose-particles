@@ -5,7 +5,7 @@
  */
 import { Pane } from 'tweakpane';
 import { NO_MUSICAL_TIME, ParamRegistry, makeFrameClock, type FeatureFrame } from '../src/core';
-import { createRenderer } from '../src/dev/createRenderer';
+import { createRenderer } from '../src/particles/createRenderer';
 import { PoseParticleSim, SyntheticPose, registerVisualParams } from '../src/particles';
 import { fakeFeatures } from './particles.shared';
 

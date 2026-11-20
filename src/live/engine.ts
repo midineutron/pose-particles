@@ -23,7 +23,7 @@ import {
   type PoseFrame,
   type ResolvedParams,
 } from '../core';
-import { createRenderer } from '../dev/createRenderer';
+import { createRenderer } from '../particles/createRenderer';
 import type { MappingInputs } from '../mapping';
 import { PoseParticleSim } from '../particles';
 

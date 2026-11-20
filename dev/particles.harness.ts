@@ -9,7 +9,7 @@
  */
 import { ZERO_FEATURES, NO_MUSICAL_TIME, makeFrameClock, sha256Hex } from '../src/core';
 import { createAppRegistry } from '../src/app/registry';
-import { createRenderer } from '../src/dev/createRenderer';
+import { createRenderer } from '../src/particles/createRenderer';
 import { BUILTIN_PRESETS, resolveParams } from '../src/mapping';
 import { PoseParticleSim, SyntheticPose } from '../src/particles';
 import { OfflineMusicalTimeSource } from '../src/time';

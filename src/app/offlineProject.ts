@@ -26,7 +26,7 @@ import {
   type Preset,
 } from '../core';
 import { OfflineFeatureSource, analyzeOffline, downmix, type OfflineFeatureData } from '../audio';
-import { createRenderer } from '../dev/createRenderer';
+import { createRenderer } from '../particles/createRenderer';
 import { resolveParams } from '../mapping';
 import {
   Mp4EncoderSink,
