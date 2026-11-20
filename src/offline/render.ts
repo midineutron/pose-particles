@@ -88,11 +88,9 @@ export async function renderOffline(o: OfflineRenderOptions): Promise<RenderResu
   let pose: PoseFrame = emptyPose();
   let poseSerial = -1;
   let detectCalls = 0;
-  let begun = false;
   try {
     if (signal?.aborted) throw abortError(signal);
     await sink.begin({ width: canvas.width, height: canvas.height, fps, totalFrames: total });
-    begun = true;
     for (let f = 0; f < total; f++) {
       if (signal?.aborted) throw abortError(signal);
       const clock = makeFrameClock(f, fps);
@@ -125,7 +123,8 @@ export async function renderOffline(o: OfflineRenderOptions): Promise<RenderResu
     if (signal?.aborted) throw abortError(signal);
     await sink.end();
   } catch (e) {
-    if (begun || signal?.aborted) await sink.abort(e).catch(() => {});
+    // Also when begin() threw part-way: it may already hold encoders and an open output stream.
+    await sink.abort(e).catch(() => {});
     throw e;
   }
   const p = progress(total);

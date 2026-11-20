@@ -9,18 +9,28 @@ export interface RenderTarget {
   readonly target: Target;
   /** Bytes written so far (highest offset reached). */
   readonly bytesWritten: () => number;
-  /** Discard partial output: abort the stream (nothing committed) and delete the file if possible. */
+  /**
+   * Discard partial output: abort the stream (nothing committed). The file is
+   * deleted only if it was new or empty when the target was created; an
+   * existing file the user chose to overwrite keeps its previous content.
+   * Idempotent.
+   */
   discard(): Promise<void>;
 }
 
 /**
  * StreamTarget over a FileSystemWritableFileStream. mediabunny closes (commits)
  * the stream on finalize; on discard() the stream is aborted instead so Chrome
- * drops its swap file, then the (empty) destination file is removed.
+ * drops its swap file and the destination keeps what it had before. A file that
+ * was empty when picked (new from the picker or OPFS) is then removed; a
+ * non-empty one is left untouched.
  */
 export async function fileHandleTarget(handle: FileSystemFileHandle): Promise<RenderTarget> {
+  const wasEmpty = (await handle.getFile()).size === 0;
   const fsw = await handle.createWritable({ keepExistingData: false });
   let aborted = false;
+  let discarded = false;
+  let committed = false;
   let size = 0;
   const writable = new WritableStream<StreamTargetChunk>({
     async write(chunk) {
@@ -29,7 +39,10 @@ export async function fileHandleTarget(handle: FileSystemFileHandle): Promise<Re
       await fsw.write({ type: 'write', position: chunk.position, data: chunk.data });
     },
     async close() {
-      if (!aborted) await fsw.close();
+      if (!aborted) {
+        await fsw.close();
+        committed = true;
+      }
     },
     async abort() {
       if (!aborted) {
@@ -42,10 +55,13 @@ export async function fileHandleTarget(handle: FileSystemFileHandle): Promise<Re
     target: new StreamTarget(writable, { chunked: true, chunkSize: 8 * 2 ** 20 }),
     bytesWritten: () => size,
     async discard() {
+      if (discarded || committed) return;
+      discarded = true;
       if (!aborted) {
         aborted = true;
         await fsw.abort().catch(() => {});
       }
+      if (!wasEmpty) return;
       const h = handle as FileSystemFileHandle & { remove?: () => Promise<void> };
       if (h.remove) await h.remove().catch(() => {});
       else await truncate(handle);

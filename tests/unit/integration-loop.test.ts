@@ -60,3 +60,36 @@ describe('offline loop mode + pose cache', () => {
     expect(Math.max(...seen)).toBe(900_000);
   });
 });
+
+describe('offline loop failure handling', () => {
+  it('aborts the sink when begin() throws part-way (releases a half-opened output)', async () => {
+    const calls: string[] = [];
+    const sink: FrameSink = {
+      async begin() {
+        calls.push('begin');
+        throw new Error('unsupported codec');
+      },
+      async writeFrame() {},
+      async end() {},
+      async abort() {
+        calls.push('abort');
+      },
+    };
+    await expect(
+      renderOffline({
+        sim: nullSim,
+        canvas: {} as OffscreenCanvas,
+        fps: 30,
+        audio: { sampleCount: 48_000, sampleRate: 48_000 },
+        video: null,
+        avOffsetUs: 0,
+        pose: null,
+        features: { at: () => ZERO_FEATURES },
+        musical: { at: () => NO_MUSICAL_TIME },
+        params: {},
+        sink,
+      }),
+    ).rejects.toThrow('unsupported codec');
+    expect(calls).toEqual(['begin', 'abort']);
+  });
+});

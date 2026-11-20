@@ -122,3 +122,54 @@ test('loop mode wraps the source; hold mode keeps the last frame', async ({ page
   expect(loop.flashFrames).toEqual([150, 450]);
   expect(loop.framesOpen).toBe(0);
 });
+
+test('criterion 3 with an AAC .m4a song: priming is trimmed, the click lands on the same frame as the WAV', async ({ page }) => {
+  await openPage(page);
+  const { r, white, clickFrame } = await syncRun(page, { fps: 60, offsetMs: 0, song: fx.clickM4a, name: 'sync-m4a.mp4' });
+  // Same length as the WAV render: the encoder padding is cut at the edit-list duration.
+  expect(r.frames).toBe(Math.ceil((SONG_SAMPLES * 60) / SR));
+  expect(r.flashFrames).toEqual([300, 301]);
+  expect(white[0]).toBe(300);
+  expect(clickFrame).toBe(300);
+});
+
+/** Write bytes to an OPFS file (stands in for a file the user picked to overwrite). */
+async function writeOpfs(page: import('@playwright/test').Page, name: string, text: string): Promise<void> {
+  await page.evaluate(
+    async ([n, t]) => {
+      const h = await (await navigator.storage.getDirectory()).getFileHandle(n, { create: true });
+      const w = await h.createWritable();
+      await w.write(t);
+      await w.close();
+    },
+    [name, text] as const,
+  );
+}
+
+const readOpfs = (page: import('@playwright/test').Page, name: string) =>
+  page.evaluate(async (n) => (await (await (await navigator.storage.getDirectory()).getFileHandle(n)).getFile()).text(), name);
+
+test('cancel keeps the previous content of an existing file the user chose to overwrite', async ({ page }) => {
+  await openPage(page);
+  const name = 'existing.mp4';
+  await writeOpfs(page, name, 'previous render, keep me');
+  const r = await render(page, { videoUrl: fx.video, synthSeconds: 10, width: 640, height: 360, fps: 30, target: 'opfs', name, cancelAfter: 60 });
+  expect(r.cancelled).toBe(true);
+  expect(await readOpfs(page, name)).toBe('previous render, keep me');
+  await page.evaluate((n) => window.__offline!.remove(n), name);
+});
+
+test('a sink that fails in begin() leaves no partial file and keeps an existing one', async ({ page }) => {
+  await openPage(page);
+  // No H.264 level fits 1080p at 4000 fps: Mp4EncoderSink.begin throws after the writable is open.
+  const bad = { videoUrl: null, synthSeconds: 0.1, width: 1920, height: 1080, fps: 4000, target: 'opfs' as const };
+  const r = await render(page, { ...bad, name: 'begin-fail.mp4' });
+  expect(r.error).toMatch(/no H\.264 level fits/);
+  expect(await page.evaluate((n) => window.__offline!.size(n), 'begin-fail.mp4')).toBeNull();
+
+  await writeOpfs(page, 'begin-fail-existing.mp4', 'keep');
+  const r2 = await render(page, { ...bad, name: 'begin-fail-existing.mp4' });
+  expect(r2.error).toMatch(/no H\.264 level fits/);
+  expect(await readOpfs(page, 'begin-fail-existing.mp4')).toBe('keep');
+  await page.evaluate((n) => window.__offline!.remove(n), 'begin-fail-existing.mp4');
+});
