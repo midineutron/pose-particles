@@ -213,6 +213,8 @@ export interface TestRenderOptions {
   tsShiftFrames?: number;
   /** Sample performance.memory every N output frames (0 = off). */
   memoryEvery?: number;
+  /** Teeth: retain this many bytes per frame (deliberate leak). */
+  leakBytesPerFrame?: number;
   /** Abort after this many frames (cancel test). */
   cancelAfter?: number;
 }
@@ -267,6 +269,7 @@ async function testRender(t: TestRenderOptions): Promise<TestRenderResult> {
       signal: controller.signal,
       tsShiftFrames: t.tsShiftFrames,
       onFrame(f, pose) {
+        if (t.leakBytesPerFrame) leaked.push(new Uint8Array(t.leakBytesPerFrame).fill(1));
         if (pose.present && (pose.landmarks[3] ?? 0) > 0.5) flashFrames.push(f);
         if (memEvery && f % memEvery === 0) {
           gc?.();
@@ -294,6 +297,7 @@ async function testRender(t: TestRenderOptions): Promise<TestRenderResult> {
 }
 
 let lastMemoryBuffer: ArrayBuffer | null = null;
+const leaked: Uint8Array[] = [];
 
 /** Base64 of [offset, offset + length) of an OPFS file (or the last memory target when name is null). */
 async function readOutput(name: string | null, offset: number, length: number): Promise<string> {
