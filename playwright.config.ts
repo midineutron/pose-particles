@@ -7,7 +7,7 @@ import { defineConfig } from '@playwright/test';
  * PW_HEADED=1 forces a headed window (fallback if headless WebGPU breaks).
  */
 const hasChrome = existsSync('/Applications/Google Chrome.app');
-const PORT = 5199;
+const PORT = Number(process.env.PW_PORT ?? 5199);
 
 export default defineConfig({
   testDir: 'tests/browser',
@@ -25,6 +25,7 @@ export default defineConfig({
   webServer: {
     command: `npx vite --port ${PORT} --strictPort`,
     url: `http://localhost:${PORT}/harness.html`,
-    reuseExistingServer: !process.env.CI,
+    // Opt-in only: reusing a server on a shared port can silently test another worktree.
+    reuseExistingServer: process.env.PW_REUSE === '1',
   },
 });
