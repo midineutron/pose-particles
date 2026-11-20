@@ -72,7 +72,7 @@ function frame(ts: number, x: number, vis = 1): PoseFrame {
     lm[i + 2] = 0;
     lm[i + 3] = vis;
   }
-  return { present: true, personCount: 1, landmarks: lm, mask: null, sourceTimestampUs: ts };
+  return { present: true, personCount: 1, landmarks: lm, mask: null, sourceTimestampUs: ts, sourceWidth: 1280, sourceHeight: 720 };
 }
 
 const us = (f: number, fps = 60) => Math.round((f * 1e6) / fps);

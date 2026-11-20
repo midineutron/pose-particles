@@ -5,7 +5,7 @@
  * have no importScripts.
  */
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
-import { emptyPose, type PoseFrame, type PoseMask, type PoseProviderOptions } from '../core';
+import { emptyPose, poseInputSize, type PoseFrame, type PoseMask, type PoseProviderOptions } from '../core';
 import { DEFAULT_POSE_CONFIG, type MediaPipePoseConfig } from './config';
 import { downscaleMask, packLandmarks, rankPoses } from './landmarks';
 import type { FromWorker, ToWorker } from './protocol';
@@ -57,15 +57,16 @@ function mediapipeMs(timestampUs: number): number {
 function detect(frame: VideoFrame | ImageBitmap, timestampUs: number): { frame: PoseFrame; inferenceMs: number } {
   if (!landmarker) throw new Error('pose worker: detect before init');
   const t0 = performance.now();
+  const [sw, sh] = poseInputSize(frame);
   const r = landmarker.detectForVideo(frame, mediapipeMs(timestampUs));
   try {
     const keep = rankPoses(r.landmarks, options.maxPeople);
-    if (keep.length === 0) return { frame: emptyPose(timestampUs), inferenceMs: performance.now() - t0 };
+    if (keep.length === 0) return { frame: emptyPose(timestampUs, sw, sh), inferenceMs: performance.now() - t0 };
     const landmarks = packLandmarks(keep.map((i) => r.landmarks[i]!));
     let mask: PoseMask | null = null;
     const m = r.segmentationMasks?.[keep[0]!];
     if (options.segmentation && m) mask = downscaleMask(m.getAsFloat32Array(), m.width, m.height, config.maskLongEdge);
-    const out: PoseFrame = { present: true, personCount: keep.length, landmarks, mask, sourceTimestampUs: timestampUs };
+    const out: PoseFrame = { present: true, personCount: keep.length, landmarks, mask, sourceTimestampUs: timestampUs, sourceWidth: sw, sourceHeight: sh };
     return { frame: out, inferenceMs: performance.now() - t0 };
   } finally {
     r.close();

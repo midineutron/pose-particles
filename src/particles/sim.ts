@@ -85,8 +85,9 @@ export class PoseParticleSim implements ParticleSim {
     const dt = 1 / clock.fps;
     const u = this.u;
 
-    // Placement: source aspect from the mask (same aspect as the source), held when the mask is absent.
-    if (pose.mask) this.srcAspect = pose.mask.width / pose.mask.height;
+    // Placement: source frame aspect, held while unknown (no video yet); the mask aspect is a fallback for poses without source size.
+    if (pose.sourceWidth > 0 && pose.sourceHeight > 0) this.srcAspect = pose.sourceWidth / pose.sourceHeight;
+    else if (pose.mask) this.srcAspect = pose.mask.width / pose.mask.height;
     const outAspect = this.width / this.height;
     const { sx, sy } = imageToWorldScale(this.srcAspect || outAspect, outAspect, p('particles.fit'));
     u.imgScale.value.set(sx, sy);

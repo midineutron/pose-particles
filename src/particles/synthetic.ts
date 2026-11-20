@@ -61,7 +61,7 @@ export class SyntheticPose {
     // Latest source frame at or before this output frame (integer math).
     const srcFrame = Math.floor((frameIndex * this.sourceFps) / this.fps);
     const ts = Math.round((srcFrame * 1e6) / this.sourceFps);
-    if (frameIndex < this.startFrame) return emptyPose(ts);
+    if (frameIndex < this.startFrame) return emptyPose(ts, this.mw * 4, this.mh * 4);
     const joints = this.joints(srcFrame / this.sourceFps);
     const landmarks = new Float32Array(PERSON_STRIDE);
     joints.forEach(([x, y], j) => {
@@ -77,6 +77,8 @@ export class SyntheticPose {
       landmarks,
       mask: this.noMask ? null : { width: this.mw, height: this.mh, data: this.rasterize(joints) },
       sourceTimestampUs: ts,
+      sourceWidth: this.mw * 4,
+      sourceHeight: this.mh * 4,
     };
   }
 

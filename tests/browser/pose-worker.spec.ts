@@ -160,7 +160,7 @@ test('IndexedDB store persists across page loads', async ({ page }) => {
     const store = await pose.IdbPoseCacheStore.open('pose-test-db');
     await store.clear('vid', 'model');
     const lm = new Float32Array(132).map((_, i) => i / 132);
-    const frame = { present: true, personCount: 1, landmarks: lm, mask: { width: 4, height: 2, data: new Uint8Array([0, 255, 255, 0, 1, 2, 3, 4]) }, sourceTimestampUs: 33333 };
+    const frame = { present: true, personCount: 1, landmarks: lm, mask: { width: 4, height: 2, data: new Uint8Array([0, 255, 255, 0, 1, 2, 3, 4]) }, sourceTimestampUs: 33333, sourceWidth: 960, sourceHeight: 540 };
     await store.put({ videoHash: 'vid', modelId: 'model', timestampUs: 33333 }, await pose.encodePoseFrame(frame));
     store.close();
     return true;

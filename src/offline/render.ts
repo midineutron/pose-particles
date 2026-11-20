@@ -105,11 +105,12 @@ export async function renderOffline(o: OfflineRenderOptions): Promise<RenderResu
         } else if (sf.serial !== poseSerial) {
           poseSerial = sf.serial;
           if (o.pose) {
-            // Strictly increasing across loop passes, as PoseProvider requires.
-            pose = await o.pose.detect(sf.frame, sf.timestampUs + sf.cycle * o.video.durationUs);
+            // Raw source timestamp, also on loop passes: it is the pose cache key, so a
+            // second pass hits the cache. MediaPipe's monotonic time is the worker's job.
+            pose = await o.pose.detect(sf.frame, sf.timestampUs);
             detectCalls++;
           } else {
-            pose = emptyPose(sf.timestampUs);
+            pose = emptyPose(sf.timestampUs, sf.frame.displayWidth, sf.frame.displayHeight);
           }
         }
       }

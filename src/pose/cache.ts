@@ -6,7 +6,7 @@
  * render of the same video makes zero inference calls (criterion 6).
  */
 import type { PoseFrame, PoseInputFrame, PoseProvider, PoseProviderOptions } from '../core';
-import { decodePoseFrame, encodePoseFrame } from './codec';
+import { decodePoseFrame, encodePoseFrame, isCurrentPoseEncoding } from './codec';
 
 export interface PoseCacheKey {
   readonly videoHash: string;
@@ -140,10 +140,13 @@ export class CachedPoseProvider implements PoseProvider {
     return { videoHash: this.videoHash, modelId: this.modelId, timestampUs };
   }
 
-  /** Cached frame for a source timestamp, without decoding video or running the model. */
+  /**
+   * Cached frame for a source timestamp, without decoding video or running the
+   * model. Entries in an older encoding are misses (and get overwritten).
+   */
   async lookup(timestampUs: number): Promise<PoseFrame | undefined> {
     const buf = await this.store.get(this.key(timestampUs));
-    return buf ? decodePoseFrame(buf) : undefined;
+    return buf && isCurrentPoseEncoding(buf) ? decodePoseFrame(buf) : undefined;
   }
 
   async detect(frame: PoseInputFrame, timestampUs: number): Promise<PoseFrame> {

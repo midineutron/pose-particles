@@ -6,6 +6,7 @@
  *   mean luma of the frame, so a white source frame becomes a flash.
  */
 import {
+  poseInputSize,
   LANDMARK_STRIDE,
   NO_MUSICAL_TIME,
   PERSON_STRIDE,
@@ -83,26 +84,24 @@ export class BrightnessPoseProvider implements PoseProvider {
   detectCalls = 0;
   private probe = new OffscreenCanvas(16, 16);
   private g = this.probe.getContext('2d', { willReadFrequently: true })!;
-  private lastTs = Number.NEGATIVE_INFINITY;
 
   async init(): Promise<void> {}
 
   async detect(frame: PoseInputFrame, timestampUs: number): Promise<PoseFrame> {
-    if (!(timestampUs > this.lastTs)) throw new Error(`detect timestamps must increase: ${timestampUs} <= ${this.lastTs}`);
-    this.lastTs = timestampUs;
     this.detectCalls++;
     this.g.drawImage(frame, 0, 0, 16, 16);
     const d = this.g.getImageData(0, 0, 16, 16).data;
     let sum = 0;
     for (let i = 0; i < d.length; i += 4) sum += d[i]! + d[i + 1]! + d[i + 2]!;
     const luma = sum / (3 * 255 * 256);
+    const [w, h] = poseInputSize(frame);
     const landmarks = new Float32Array(PERSON_STRIDE);
     const nose = PoseLandmark.nose * LANDMARK_STRIDE;
     // Box drifts with the source timestamp so held/looped frames are visible.
     landmarks[nose] = 0.2 + 0.6 * ((timestampUs / 4_000_000) % 1);
     landmarks[nose + 1] = 0.5;
     landmarks[nose + 3] = luma;
-    return { present: true, personCount: 1, landmarks, mask: null, sourceTimestampUs: timestampUs };
+    return { present: true, personCount: 1, landmarks, mask: null, sourceTimestampUs: timestampUs, sourceWidth: w, sourceHeight: h };
   }
 
   dispose(): void {}

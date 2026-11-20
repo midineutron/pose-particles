@@ -14,7 +14,7 @@ class FakeProvider implements PoseProvider {
     const lm = new Float32Array(PERSON_STRIDE).map((_, i) => ((ts / 1000 + i) % 97) / 97);
     const data = new Uint8Array(64 * 36);
     for (let y = 8; y < 30; y++) for (let x = 20; x < 44; x++) data[y * 64 + x] = 255;
-    return { present: true, personCount: 1, landmarks: lm, mask: { width: 64, height: 36, data }, sourceTimestampUs: ts };
+    return { present: true, personCount: 1, landmarks: lm, mask: { width: 64, height: 36, data }, sourceTimestampUs: ts, sourceWidth: 1280, sourceHeight: 720 };
   }
   dispose(): void {}
 }
@@ -40,9 +40,30 @@ describe('pose cache', () => {
     expect(Array.from(back.mask!.data)).toEqual(Array.from(f.mask!.data));
   });
 
+  it('codec round-trips the source frame size', async () => {
+    const f = await new FakeProvider().detect(FAKE_FRAME, 1);
+    const back = await decodePoseFrame(await encodePoseFrame(f));
+    expect([back.sourceWidth, back.sourceHeight]).toEqual([1280, 720]);
+  });
+
+  it('entries in an older codec version miss instead of decoding wrong', async () => {
+    const store = new MemoryPoseCacheStore();
+    const ts = timestamps[0]!;
+    const old = await encodePoseFrame(await new FakeProvider().detect(FAKE_FRAME, ts));
+    new DataView(old).setUint32(4, 1, true); // v1 header (no source size)
+    await store.put({ videoHash: 'v', modelId: 'm', timestampUs: ts }, old);
+    const c = new CachedPoseProvider(new FakeProvider(), store, 'v', 'm');
+    expect(await c.lookup(ts)).toBeUndefined();
+    await c.init({ maxPeople: 1, segmentation: true });
+    const f = await c.detect(FAKE_FRAME, ts);
+    expect(c.counters.inferenceCalls).toBe(1);
+    expect(f.sourceWidth).toBe(1280);
+    expect((await c.lookup(ts))?.sourceWidth).toBe(1280); // overwritten in the current version
+  });
+
   it('codec round-trips an empty pose', async () => {
-    const back = await decodePoseFrame(await encodePoseFrame({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5 }));
-    expect(back).toEqual({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5 });
+    const back = await decodePoseFrame(await encodePoseFrame({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5, sourceWidth: 0, sourceHeight: 0 }));
+    expect(back).toEqual({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5, sourceWidth: 0, sourceHeight: 0 });
   });
 
   it('criterion 6: second render (different preset) makes zero inference calls', async () => {

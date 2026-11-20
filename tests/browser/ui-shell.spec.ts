@@ -42,11 +42,17 @@ test('mapping editor adds and removes mappings and drives the meter', async ({ p
   const before = await count();
   await page.getByRole('button', { name: 'Add mapping' }).click();
   expect(await count()).toBe(before + 1);
-  // The new mapping's meter follows the (moving) placeholder features.
-  const meter = () => page.evaluate(() => (window as Win).__app!.mappingEditor.meterValues().at(-1)!.input);
-  const m1 = await meter();
-  await page.waitForTimeout(300);
-  expect(await meter()).not.toBe(m1);
+  // The new mapping's meter follows the features it is fed.
+  const meterFor = (v: number) =>
+    page.evaluate((v) => {
+      const app = (window as Win).__app!;
+      app.updateMeters({
+        features: { low: v, mid: v, high: v, onset: v, loudness: v },
+        musical: { bpm: 120, beat: v, bar: 0, beatPhase: v, barPhase: v / 4, beatsPerBar: 4, status: 'ok' },
+      });
+      return app.mappingEditor.meterValues().at(-1)!.input;
+    }, v);
+  expect(await meterFor(0.2)).not.toBe(await meterFor(0.8));
   await page.getByRole('button', { name: 'Remove' }).last().click();
   expect(await count()).toBe(before);
 

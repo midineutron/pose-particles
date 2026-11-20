@@ -66,11 +66,17 @@ export interface PoseFrame {
   readonly mask: PoseMask | null;
   /** Timestamp of the source frame this came from, integer microseconds. */
   readonly sourceTimestampUs: number;
+  /**
+   * Display size of the source frame in pixels (0 when unknown, e.g. no video).
+   * Placement uses this aspect, not the mask's (the mask is downscaled and rounded).
+   */
+  readonly sourceWidth: number;
+  readonly sourceHeight: number;
 }
 
 /** A pose frame with nobody in it. */
-export function emptyPose(sourceTimestampUs = 0): PoseFrame {
-  return { present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs };
+export function emptyPose(sourceTimestampUs = 0, sourceWidth = 0, sourceHeight = 0): PoseFrame {
+  return { present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs, sourceWidth, sourceHeight };
 }
 
 /** Offset into `landmarks` for (person, landmark). */
@@ -80,6 +86,13 @@ export function landmarkOffset(person: number, landmark: number): number {
 
 /** Frames a PoseProvider can consume. VideoFrame / ImageBitmap are transferable to a worker. */
 export type PoseInputFrame = VideoFrame | ImageBitmap;
+
+/** Display size of a pose input frame in pixels. */
+export function poseInputSize(frame: PoseInputFrame): [number, number] {
+  if (typeof VideoFrame !== 'undefined' && frame instanceof VideoFrame) return [frame.displayWidth, frame.displayHeight];
+  const b = frame as ImageBitmap;
+  return [b.width, b.height];
+}
 
 export interface PoseProviderOptions {
   /** Upper bound on people to detect. v1 uses 1. */
@@ -97,8 +110,11 @@ export interface PoseProviderOptions {
 export interface PoseProvider {
   init(options: PoseProviderOptions): Promise<void>;
   /**
-   * Detect pose in `frame`. `timestampUs` must be strictly increasing per
-   * provider instance (MediaPipe VIDEO mode). The provider must not close
+   * Detect pose in `frame`. `timestampUs` is the source frame timestamp and is
+   * echoed in PoseFrame.sourceTimestampUs (it is also the pose cache key).
+   * Callers should pass increasing values, but may repeat or rewind them
+   * (looped video); implementations that need strictly increasing time
+   * (MediaPipe VIDEO mode) remap internally. The provider must not close
    * `frame`; ownership stays with the caller unless transferred.
    */
   detect(frame: PoseInputFrame, timestampUs: number): Promise<PoseFrame>;
