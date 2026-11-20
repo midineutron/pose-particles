@@ -4,7 +4,7 @@
  * The model binary is never committed.
  */
 
-/** Must match the installed @mediapipe/tasks-vision version (checked by tests/unit/pose-config.test.ts). */
+/** Must match the installed @mediapipe/tasks-vision version (checked by tests/unit/pose-video-hash.test.ts). */
 export const TASKS_VISION_VERSION = '1.2.3';
 
 export const DEFAULT_WASM_BASE_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${TASKS_VISION_VERSION}/wasm`;
