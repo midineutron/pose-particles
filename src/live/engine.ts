@@ -26,6 +26,7 @@ import {
 import { createRenderer } from '../particles/createRenderer';
 import type { MappingInputs } from '../mapping';
 import { PoseParticleSim } from '../particles';
+import { SampleRing } from './sampleRing';
 
 export interface RealtimeInputs {
   /** Queried once per tick with the engine clock (live sources ignore it). */
@@ -51,32 +52,7 @@ export interface EngineTick {
 
 export type EngineState = 'stopped' | 'starting' | 'running' | 'recovering' | 'error';
 
-/** Fixed-size ring of recent samples (ms). */
-export class SampleRing {
-  private readonly buf: Float64Array;
-  private n = 0;
-  private i = 0;
-  constructor(size: number) {
-    this.buf = new Float64Array(size);
-  }
-  push(v: number): void {
-    this.buf[this.i] = v;
-    this.i = (this.i + 1) % this.buf.length;
-    this.n = Math.min(this.n + 1, this.buf.length);
-  }
-  values(): number[] {
-    return Array.from(this.n < this.buf.length ? this.buf.subarray(0, this.n) : this.buf);
-  }
-  clear(): void {
-    this.n = this.i = 0;
-  }
-  /** Percentile (0..100) of the stored samples, NaN when empty. */
-  percentile(p: number): number {
-    const v = this.values().sort((a, b) => a - b);
-    if (v.length === 0) return NaN;
-    return v[Math.min(v.length - 1, Math.floor((p / 100) * v.length))]!;
-  }
-}
+export { SampleRing };
 
 export interface EngineOptions {
   /** Element that holds the output canvas (replaced on recovery). */
@@ -180,11 +156,8 @@ export class RealtimeEngine {
     } catch {
       /* lost device */
     }
-    try {
-      this.renderer?.dispose();
-    } catch {
-      /* lost device */
-    }
+    // Renderer.dispose() is async: on a lost device it rejects after this returns.
+    void this.renderer?.dispose().catch(() => {});
     this.device?.destroy();
     this.sim = null;
     this.renderer = null;
@@ -208,7 +181,7 @@ export class RealtimeEngine {
     await sim.init({ renderer }, { count: cfg.count, width: cfg.width, height: cfg.height, seed: cfg.seed });
     if (gen !== this.generation) {
       sim.dispose();
-      renderer.dispose();
+      void renderer.dispose().catch(() => {});
       device.destroy();
       return;
     }
