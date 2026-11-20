@@ -11,6 +11,7 @@
  */
 import { EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output } from 'mediabunny';
 import { frameDurationUs, frameToSample, type FrameSink, type SinkFrame, type SinkInfo } from '../core';
+import { AAC_FRAME, measureAacPriming } from './aacPriming';
 import { avcCodecString, defaultVideoBitrate } from './codec';
 import { planarSlice, type SongPcm } from './pcm';
 import type { RenderTarget } from './targets';
@@ -47,6 +48,12 @@ export class Mp4EncoderSink implements FrameSink {
   private pendingMux = 0;
   private audioSamplesSent = 0;
   private finished = false;
+  /** AAC encoder delay in samples (measured). */
+  private priming = 0;
+  /** Index of the next AAC packet in output order. */
+  private audioPacketIndex = 0;
+  /** Last audio packet, held back so its duration can be trimmed to the song end. */
+  private heldAudio: { data: Uint8Array; start: number; meta: EncodedAudioChunkMetadata | undefined } | null = null;
   /** Codec string actually configured (for reporting). */
   videoCodec = '';
 
@@ -84,10 +91,11 @@ export class Mp4EncoderSink implements FrameSink {
       };
       const as = await AudioEncoder.isConfigSupported(aConfig);
       if (!as.supported) throw new Error(`AudioEncoder does not support AAC ${pcm.sampleRate} Hz x${pcm.channels.length}`);
+      this.priming = await measureAacPriming(aConfig);
       this.audioSrc = new EncodedAudioPacketSource('aac');
       output.addAudioTrack(this.audioSrc);
       this.audio = new AudioEncoder({
-        output: (chunk, meta) => this.mux(this.audioSrc!, EncodedPacket.fromEncodedChunk(chunk), meta),
+        output: (chunk, meta) => this.onAudioChunk(chunk, meta),
         error: (e) => (this.error ??= e),
       });
       this.audio.configure(aConfig);
@@ -113,6 +121,30 @@ export class Mp4EncoderSink implements FrameSink {
         this.error ??= e;
       })
       .finally(() => this.pendingMux--);
+  }
+
+  /**
+   * Re-time AAC packets sample-exactly: packet k covers song samples
+   * [k * 1024 - priming, +1024). Packets entirely past the song end are
+   * dropped; the last kept one is trimmed in end() so the track lasts exactly
+   * sampleCount samples.
+   */
+  private onAudioChunk(chunk: EncodedAudioChunk, meta: EncodedAudioChunkMetadata | undefined): void {
+    const pcm = this.opts.audio!;
+    const start = this.audioPacketIndex++ * AAC_FRAME - this.priming;
+    if (start >= pcm.sampleCount) return;
+    const data = new Uint8Array(chunk.byteLength);
+    chunk.copyTo(data);
+    this.flushHeldAudio(AAC_FRAME);
+    this.heldAudio = { data, start, meta };
+  }
+
+  private flushHeldAudio(durationSamples: number): void {
+    const h = this.heldAudio;
+    if (!h) return;
+    this.heldAudio = null;
+    const sr = this.opts.audio!.sampleRate;
+    this.mux(this.audioSrc!, new EncodedPacket(h.data, 'key', h.start / sr, durationSamples / sr), h.meta);
   }
 
   private check(): void {
@@ -163,7 +195,11 @@ export class Mp4EncoderSink implements FrameSink {
     if (!this.output || !this.video) throw new Error('Mp4EncoderSink.end before begin');
     if (this.opts.audio) this.sendAudio(this.opts.audio.sampleCount);
     await this.video.flush();
-    if (this.audio) await this.audio.flush();
+    if (this.audio) {
+      await this.audio.flush();
+      const h = this.heldAudio;
+      if (h) this.flushHeldAudio(Math.min(AAC_FRAME, this.opts.audio!.sampleCount - h.start));
+    }
     await this.muxChain;
     this.check();
     this.video.close();
@@ -172,7 +208,7 @@ export class Mp4EncoderSink implements FrameSink {
     this.finished = true;
   }
 
-  async abort(): Promise<void> {
+  async abort(_reason?: unknown): Promise<void> {
     if (this.finished) return;
     for (const enc of [this.video, this.audio]) {
       if (enc && enc.state !== 'closed') enc.close();
