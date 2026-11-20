@@ -6,6 +6,7 @@ export {
   LivePoseTracker,
   LIVE_MODEL_ID,
   LIVE_MODEL_URL,
+  LIVE_MODEL_SHA256,
   livePoseConfig,
   type LivePoseModel,
   type LivePoseTrackerOptions,

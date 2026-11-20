@@ -26,11 +26,16 @@ import {
 /** Lighter model for live use (lower latency than the offline default, heavy). */
 export const LIVE_MODEL_ID = 'pose_landmarker_full/float16/1';
 export const LIVE_MODEL_URL = `https://storage.googleapis.com/mediapipe-models/pose_landmarker/${LIVE_MODEL_ID}/pose_landmarker_full.task`;
+/** SHA-256 of LIVE_MODEL_URL (9398198 bytes). */
+export const LIVE_MODEL_SHA256 = '5134a3aad27a58b93da0088d431f366da362b44e3ccfbe3462b3827a839011b1';
 
 export type LivePoseModel = 'full' | 'heavy';
 
 export function livePoseConfig(model: LivePoseModel): Partial<MediaPipePoseConfig> {
-  return model === 'full' ? { modelId: LIVE_MODEL_ID, modelUrl: LIVE_MODEL_URL } : { modelId: DEFAULT_POSE_CONFIG.modelId, modelUrl: DEFAULT_POSE_CONFIG.modelUrl };
+  const c = DEFAULT_POSE_CONFIG;
+  return model === 'full'
+    ? { modelId: LIVE_MODEL_ID, modelUrl: LIVE_MODEL_URL, modelSha256: LIVE_MODEL_SHA256 }
+    : { modelId: c.modelId, modelUrl: c.modelUrl, modelSha256: c.modelSha256 };
 }
 
 export type TimestampMode = 'media' | 'wallclock';

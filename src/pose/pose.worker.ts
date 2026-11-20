@@ -6,7 +6,7 @@
  */
 import { FilesetResolver, PoseLandmarker } from '@mediapipe/tasks-vision';
 import { emptyPose, poseInputSize, type PoseFrame, type PoseMask, type PoseProviderOptions } from '../core';
-import { DEFAULT_POSE_CONFIG, type MediaPipePoseConfig } from './config';
+import { DEFAULT_POSE_CONFIG, verifyModelBytes, type MediaPipePoseConfig } from './config';
 import { downscaleMask, packLandmarks, rankPoses } from './landmarks';
 import type { FromWorker, ToWorker } from './protocol';
 
@@ -30,7 +30,7 @@ async function init(c: MediaPipePoseConfig, o: PoseProviderOptions): Promise<voi
   landmarker?.close();
   const fileset = await FilesetResolver.forVisionTasks(c.wasmBaseUrl, true);
   landmarker = await PoseLandmarker.createFromOptions(fileset, {
-    baseOptions: { modelAssetPath: c.modelUrl, delegate: c.delegate },
+    baseOptions: { ...(await modelAsset(c)), delegate: c.delegate },
     runningMode: 'VIDEO',
     numPoses: Math.max(o.maxPeople, c.candidatePoses),
     minPoseDetectionConfidence: c.minPoseDetectionConfidence,
@@ -40,6 +40,16 @@ async function init(c: MediaPipePoseConfig, o: PoseProviderOptions): Promise<voi
   });
   lastMs = -Infinity;
   offsetMs = 0;
+}
+
+/** The model by URL, or (with an expected hash) as verified bytes so MediaPipe never loads an unchecked file. */
+async function modelAsset(c: MediaPipePoseConfig): Promise<{ modelAssetPath: string } | { modelAssetBuffer: Uint8Array }> {
+  if (!c.modelSha256) return { modelAssetPath: c.modelUrl };
+  const r = await fetch(c.modelUrl);
+  if (!r.ok) throw new Error(`pose model download failed: ${r.status} ${c.modelUrl}`);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  await verifyModelBytes(bytes, c.modelSha256, c.modelUrl);
+  return { modelAssetBuffer: bytes };
 }
 
 /** Map a caller timestamp (us) to a strictly increasing MediaPipe timestamp (ms). */
