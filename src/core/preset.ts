@@ -13,8 +13,8 @@ export const MAPPING_SOURCES: readonly MappingSource[] = [
 ];
 
 /** Shape applied to the normalized input t in 0..1 before output scaling. */
-export type CurveType = 'linear' | 'exp' | 'log' | 'smoothstep' | 'step';
-export const CURVE_TYPES: readonly CurveType[] = ['linear', 'exp', 'log', 'smoothstep', 'step'];
+export type CurveType = 'linear' | 'easeIn' | 'easeOut' | 'exp' | 'log' | 'smoothstep' | 'step' | 'sine';
+export const CURVE_TYPES: readonly CurveType[] = ['linear', 'easeIn', 'easeOut', 'exp', 'log', 'smoothstep', 'step', 'sine'];
 
 /** How the mapped value combines with the param's base value. */
 export type MappingMode = 'add' | 'multiply' | 'replace';
