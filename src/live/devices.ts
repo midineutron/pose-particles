@@ -72,3 +72,55 @@ export function saveCount(mode: CountMode, count: number, store: KeyValue = loca
   all[mode] = Math.round(Math.min(MAX_COUNT, Math.max(1000, count)));
   store.setItem(COUNTS_KEY, JSON.stringify(all));
 }
+
+/** getUserMedia failed because the requested device id no longer exists (re-enumerated or unplugged). */
+export function isDeviceMissing(e: unknown): boolean {
+  const name = (e as { name?: string } | null)?.name;
+  return name === 'OverconstrainedError' || name === 'NotFoundError';
+}
+
+/**
+ * Open a device by id, falling back when the id is gone: first to a device
+ * with the same label (webcams and interfaces often re-enumerate with a new
+ * id after a replug), then to the default device (`open(null)`).
+ */
+export async function openWithFallback<T>(
+  kind: 'videoinput' | 'audioinput',
+  want: { id: string | null; label: string | null },
+  open: (deviceId: string | null) => Promise<T>,
+): Promise<T> {
+  if (!want.id) return open(null);
+  try {
+    return await open(want.id);
+  } catch (e) {
+    if (!isDeviceMissing(e)) throw e;
+  }
+  const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === kind && d.deviceId);
+  const same = want.label ? all.find((d) => d.label === want.label && d.deviceId !== want.id) : undefined;
+  return open(same ? same.deviceId : null);
+}
+
+export interface MidiPortInfo {
+  readonly id: string;
+  readonly name?: string | null;
+  readonly type: string;
+  readonly state: string;
+}
+
+/**
+ * What a Web MIDI statechange means for the clock input: detach when the
+ * attached input disconnects, re-attach when the wanted input (same id, or
+ * same name: ports can come back with a new id) connects while none is attached.
+ */
+export function midiPortChange(
+  port: MidiPortInfo | null | undefined,
+  attachedId: string | null,
+  wanted: { id: string | null; name: string | null },
+): 'detach' | 'attach' | null {
+  if (!port || port.type !== 'input') return null;
+  if (port.state === 'disconnected') return port.id === attachedId ? 'detach' : null;
+  if (port.state === 'connected' && attachedId === null) {
+    if ((wanted.id && port.id === wanted.id) || (wanted.name && port.name === wanted.name)) return 'attach';
+  }
+  return null;
+}

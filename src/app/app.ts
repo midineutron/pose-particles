@@ -20,6 +20,7 @@ import {
   loadDeviceChoices,
   pickDevice,
   saveCount,
+  midiPortChange,
   saveDeviceChoices,
   type CountMode,
   type EngineConfig,
@@ -158,8 +159,11 @@ export async function createApp(registry: ParamRegistry) {
   });
   $('sources').append(camera.video);
   const audioIn = new LiveAudioInput();
+  audioIn.onChange = () => (liveStatus.audio = `${audioIn.label} (${audioIn.mode})${audioIn.reconnects ? `  reconnects ${audioIn.reconnects}` : ''}`);
   const midi = new MidiClockSource();
   let midiAccess: MIDIAccess | null = null;
+  /** Name of the last attached MIDI input (ports can return under a new id). */
+  let midiName: string | null = null;
   const liveStatus = { camera: 'off', audio: 'off', midi: 'off', started: false, error: '' };
   const liveInputs: RealtimeInputs = { features: audioIn.features, musical: midi, pose: () => tracker.pose() };
 
@@ -206,11 +210,15 @@ export async function createApp(registry: ParamRegistry) {
   const enableMidi = async () => {
     try {
       midiAccess ??= await requestMidiAccess();
-      midiAccess.onstatechange = () => {
+      midiAccess.onstatechange = (e) => {
         void refreshDevices();
-        // Reattach the stored input when it comes back.
-        const want = loadDeviceChoices().midi;
-        if (want && !midi.inputId) attachMidi(want);
+        // Detach the input when it is unplugged; reattach it (same id or name) when it comes back.
+        const port = (e as MIDIConnectionEvent).port;
+        const action = midiPortChange(port, midi.inputId, { id: loadDeviceChoices().midi, name: midiName });
+        if (action === 'detach') {
+          midi.attach(null);
+          liveStatus.midi = `disconnected: ${midiName ?? port!.id} (waiting)`;
+        } else if (action === 'attach') attachMidi(port!.id);
       };
       await refreshDevices();
       const want = loadDeviceChoices().midi;
@@ -223,6 +231,7 @@ export async function createApp(registry: ParamRegistry) {
   const attachMidi = (id: string) => {
     const input = id && midiAccess ? midiAccess.inputs.get(id) ?? null : null;
     midi.attach(input);
+    if (input) midiName = input.name ?? null;
     if (input) saveDeviceChoices({ ...loadDeviceChoices(), midi: id });
     midiSel.value = input ? id : '';
     liveStatus.midi = input ? `listening: ${input.name ?? id}` : 'no input';

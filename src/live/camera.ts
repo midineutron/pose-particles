@@ -3,8 +3,10 @@
  * revoked) the status becomes 'lost' and the camera is reopened on
  * devicechange and on a 1 s retry timer; when it is muted (frames stop) the
  * status is 'muted'. Consumers keep their last pose meanwhile (the video
- * element just stops producing new frames).
+ * element just stops producing new frames). A camera that comes back under a
+ * new device id is found by label; failing that the default camera is used.
  */
+import { openWithFallback } from './devices';
 
 export type CameraStatus = 'off' | 'starting' | 'ok' | 'muted' | 'lost' | 'error';
 
@@ -15,6 +17,8 @@ export class CameraInput {
   reconnects = 0;
   private stream: MediaStream | null = null;
   private deviceId: string | null = null;
+  /** Label of the last opened track, for finding the camera again under a new id. */
+  private label: string | null = null;
   private watchdog = 0;
   private reconnecting = false;
   private readonly onDeviceChange = () => {
@@ -43,6 +47,7 @@ export class CameraInput {
 
   async start(deviceId: string | null): Promise<void> {
     this.stop();
+    if (deviceId !== this.deviceId) this.label = null;
     this.deviceId = deviceId;
     navigator.mediaDevices.addEventListener('devicechange', this.onDeviceChange);
     this.watchdog = window.setInterval(() => this.check(), 500);
@@ -81,8 +86,9 @@ export class CameraInput {
 
   private async open(): Promise<boolean> {
     try {
-      const video: MediaTrackConstraints = { ...this.constraints, ...(this.deviceId ? { deviceId: { exact: this.deviceId } } : {}) };
-      const stream = await navigator.mediaDevices.getUserMedia({ video, audio: false });
+      const stream = await openWithFallback('videoinput', { id: this.deviceId, label: this.label }, (id) =>
+        navigator.mediaDevices.getUserMedia({ video: { ...this.constraints, ...(id ? { deviceId: { exact: id } } : {}) }, audio: false }),
+      );
       if (!this.watchdog) {
         for (const t of stream.getTracks()) t.stop();
         return false;
@@ -90,6 +96,8 @@ export class CameraInput {
       this.releaseStream();
       this.stream = stream;
       const track = stream.getVideoTracks()[0]!;
+      this.deviceId = track.getSettings().deviceId ?? this.deviceId;
+      this.label = track.label || this.label;
       track.addEventListener('ended', () => this.lost('track ended'));
       track.addEventListener('mute', () => this.status === 'ok' && this.set('muted', 'no frames'));
       track.addEventListener('unmute', () => this.status === 'muted' && this.set('ok'));
