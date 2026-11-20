@@ -21,6 +21,7 @@ import {
   saveDeviceChoices,
   type CountMode,
   type EngineConfig,
+  type EngineTick,
   type LivePoseModel,
   type RealtimeInputs,
 } from '../live';
@@ -100,11 +101,13 @@ export async function createApp(registry: ParamRegistry) {
 
   // ---------- Engine (live + preview) ----------
   let tickCount = 0;
+  const tickListeners = new Set<(t: EngineTick) => void>();
   const engine = new RealtimeEngine({
     stage,
     resolve: (inputs) => shell.resolve(inputs),
     onTick: (t) => {
       if ((tickCount++ & 1) === 0) shell.updateMeters(t);
+      for (const fn of tickListeners) fn(t);
     },
     onState: (s, detail) => {
       if (s === 'recovering') console.warn(`engine: GPU device lost (${detail ?? ''}), rebuilding`);
@@ -534,7 +537,22 @@ export async function createApp(registry: ParamRegistry) {
   void describeMedia();
 
   // ---------- Test hooks ----------
-  const hooks = createTestHooks({ shell, media, engine, camera, audioIn, midi, runRender, startLive, stopLive, applyMode, get tracker() { return tracker; } });
+  const hooks = createTestHooks({
+    shell,
+    media,
+    engine,
+    camera,
+    audioIn,
+    midi,
+    tickListeners,
+    runRender,
+    startLive,
+    stopLive,
+    applyMode,
+    get tracker() {
+      return tracker;
+    },
+  });
   (window as unknown as { __pp?: unknown }).__pp = hooks;
   return hooks;
 }
@@ -578,6 +596,7 @@ interface HookDeps {
   audioIn: LiveAudioInput;
   midi: MidiClockSource;
   tracker: LivePoseTracker;
+  tickListeners: Set<(t: EngineTick) => void>;
   runRender: (o: {
     target: RenderTarget;
     output?: OutputPreset;
@@ -712,11 +731,27 @@ function createTestHooks(d: HookDeps) {
     midiTimer = 0;
   }
 
+  /** Engine ticks with the song position at that tick (preview checks). */
+  let recorded: { frame: number; songTime: number; onset: number; barPhase: number; present: boolean }[] = [];
+  const recorder = (t: EngineTick) =>
+    recorded.push({ frame: t.frameIndex, songTime: d.media.songTime, onset: t.features.onset, barPhase: t.musical.barPhase, present: t.pose.present });
+  const ticks = {
+    start() {
+      recorded = [];
+      d.tickListeners.add(recorder);
+    },
+    stop() {
+      d.tickListeners.delete(recorder);
+      return recorded;
+    },
+  };
+
   return {
     ...d,
     get tracker() {
       return d.tracker;
     },
+    ticks,
     render,
     read,
     loadPreset(p: Preset) {
