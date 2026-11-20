@@ -14,7 +14,7 @@ const G = 'Particles';
 export const PARTICLE_PARAMS: readonly ParamDef[] = [
   { id: 'particles.spring', label: 'Spring', min: 0, max: 400, default: 60, group: G },
   { id: 'particles.drag', label: 'Drag (1/s)', min: 0, max: 30, default: 6, group: G },
-  { id: 'particles.noiseAmp', label: 'Curl noise force', min: 0, max: 20, default: 1.5, group: G },
+  { id: 'particles.noiseAmp', label: 'Curl noise force', min: 0, max: 20, default: 0.8, group: G },
   { id: 'particles.noiseScale', label: 'Curl noise scale', min: 0.1, max: 20, default: 3, group: G },
   { id: 'particles.noiseSpeed', label: 'Curl noise speed', min: 0, max: 5, default: 0.3, group: G },
   { id: 'particles.resample', label: 'Home resample per mask update', min: 0, max: 1, default: 0.02, group: G },
@@ -37,12 +37,12 @@ export const PARTICLE_PARAMS: readonly ParamDef[] = [
   // Look.
   { id: 'particles.size', label: 'Point size (px @1080p, ref count)', min: 0.5, max: 16, default: 3, group: G },
   { id: 'particles.sizeVariation', label: 'Size variation', min: 0, max: 1, default: 0.5, group: G },
-  { id: 'particles.alpha', label: 'Alpha', min: 0, max: 1, default: 0.35, group: G },
-  { id: 'particles.hue', label: 'Hue', min: 0, max: 1, default: 0.58, group: G },
+  { id: 'particles.alpha', label: 'Alpha', min: 0, max: 1, default: 0.12, group: G },
+  { id: 'particles.hue', label: 'Hue', min: 0, max: 1, default: 0.6, group: G },
   { id: 'particles.hueSpread', label: 'Hue spread', min: 0, max: 1, default: 0.08, group: G },
   { id: 'particles.saturation', label: 'Saturation', min: 0, max: 1, default: 0.7, group: G },
   { id: 'particles.brightness', label: 'Brightness', min: 0, max: 4, default: 1, group: G },
-  { id: 'particles.speedHue', label: 'Hue shift by speed', min: -1, max: 1, default: -0.4, group: G },
+  { id: 'particles.speedHue', label: 'Hue shift by speed', min: -1, max: 1, default: 0.25, group: G },
 ];
 
 const DEFAULTS: Readonly<Record<string, number>> = Object.fromEntries(PARTICLE_PARAMS.map((d) => [d.id, d.default]));
