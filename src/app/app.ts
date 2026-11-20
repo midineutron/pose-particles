@@ -409,6 +409,8 @@ export async function createApp(registry: ParamRegistry) {
   const runRender = async (o: RunRenderOptions): Promise<ProjectRenderResult> => {
     if (rendering) throw new Error('a render is already running');
     rendering = true;
+    // A second WebGPU device, rAF loop and pose worker would only slow the render down.
+    shell.setModesLocked(true);
     controller = new AbortController();
     renderBtn.disabled = true;
     cancelBtn.disabled = false;
@@ -453,9 +455,12 @@ export async function createApp(registry: ParamRegistry) {
     } finally {
       canvas.remove();
       rendering = false;
+      shell.setModesLocked(false);
       controller = null;
       renderBtn.disabled = false;
       cancelBtn.disabled = true;
+      // A render started from preview / live (test hooks) stopped the engine; bring it back.
+      if (shell.mode !== 'offline') void applyMode(shell.mode).catch(() => {});
     }
   };
   renderBtn.addEventListener('click', async () => {
@@ -475,6 +480,8 @@ export async function createApp(registry: ParamRegistry) {
   // ---------- Modes ----------
   let modeSeq = 0;
   const applyMode = async (mode: AppMode): Promise<void> => {
+    // The render owns the GPU and the pose model; nothing real-time may start until it ends.
+    if (rendering) return;
     const seq = ++modeSeq;
     localStorage.setItem(MODE_KEY, mode);
     $('media').hidden = mode === 'live';
