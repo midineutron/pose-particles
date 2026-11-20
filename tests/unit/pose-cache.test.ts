@@ -1,0 +1,113 @@
+import { describe, expect, it } from 'vitest';
+import { PERSON_STRIDE, type PoseFrame, type PoseInputFrame, type PoseProvider } from '../../src/core';
+import { CachedPoseProvider, MemoryPoseCacheStore, decodePoseFrame, downscaleMask, encodePoseFrame } from '../../src/pose';
+
+/** Deterministic fake detector: landmark values derived from the timestamp. */
+class FakeProvider implements PoseProvider {
+  initCalls = 0;
+  detectCalls = 0;
+  async init(): Promise<void> {
+    this.initCalls++;
+  }
+  async detect(_frame: PoseInputFrame, ts: number): Promise<PoseFrame> {
+    this.detectCalls++;
+    const lm = new Float32Array(PERSON_STRIDE).map((_, i) => ((ts / 1000 + i) % 97) / 97);
+    const data = new Uint8Array(64 * 36);
+    for (let y = 8; y < 30; y++) for (let x = 20; x < 44; x++) data[y * 64 + x] = 255;
+    return { present: true, personCount: 1, landmarks: lm, mask: { width: 64, height: 36, data }, sourceTimestampUs: ts };
+  }
+  dispose(): void {}
+}
+
+const FAKE_FRAME = {} as PoseInputFrame;
+const timestamps = Array.from({ length: 30 }, (_, i) => Math.round((i * 1e6) / 60));
+
+async function render(provider: CachedPoseProvider): Promise<PoseFrame[]> {
+  await provider.init({ maxPeople: 1, segmentation: true });
+  const out: PoseFrame[] = [];
+  for (const ts of timestamps) out.push(await provider.detect(FAKE_FRAME, ts));
+  return out;
+}
+
+describe('pose cache', () => {
+  it('codec round-trips landmarks and mask', async () => {
+    const f = await new FakeProvider().detect(FAKE_FRAME, 16667);
+    const back = await decodePoseFrame(await encodePoseFrame(f));
+    expect(back.present).toBe(true);
+    expect(back.sourceTimestampUs).toBe(16667);
+    expect(Array.from(back.landmarks)).toEqual(Array.from(f.landmarks));
+    expect(back.mask!.width).toBe(64);
+    expect(Array.from(back.mask!.data)).toEqual(Array.from(f.mask!.data));
+  });
+
+  it('codec round-trips an empty pose', async () => {
+    const back = await decodePoseFrame(await encodePoseFrame({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5 }));
+    expect(back).toEqual({ present: false, personCount: 0, landmarks: new Float32Array(0), mask: null, sourceTimestampUs: 5 });
+  });
+
+  it('criterion 6: second render (different preset) makes zero inference calls', async () => {
+    const store = new MemoryPoseCacheStore();
+    const inner1 = new FakeProvider();
+    const first = await render(new CachedPoseProvider(inner1, store, 'video-a', 'model-x'));
+    expect(inner1.detectCalls).toBe(timestamps.length);
+
+    // A new render (fresh provider, as a new preset would create) on the same video + model.
+    const inner2 = new FakeProvider();
+    const cached = new CachedPoseProvider(inner2, store, 'video-a', 'model-x');
+    const second = await render(cached);
+    expect(cached.counters).toEqual({ inferenceCalls: 0, hits: timestamps.length, misses: 0 });
+    expect(inner2.detectCalls).toBe(0);
+    expect(inner2.initCalls).toBe(0); // the model is not even loaded
+    expect(second.map((f) => Array.from(f.landmarks))).toEqual(first.map((f) => Array.from(f.landmarks)));
+  });
+
+  it('a different video hash or model id misses', async () => {
+    const store = new MemoryPoseCacheStore();
+    await render(new CachedPoseProvider(new FakeProvider(), store, 'video-a', 'model-x'));
+    for (const [v, m] of [['video-b', 'model-x'], ['video-a', 'model-y']] as const) {
+      const c = new CachedPoseProvider(new FakeProvider(), store, v, m);
+      await render(c);
+      expect(c.counters.inferenceCalls).toBe(timestamps.length);
+    }
+  });
+
+  it('partial cache only infers missing frames', async () => {
+    const store = new MemoryPoseCacheStore();
+    const a = new CachedPoseProvider(new FakeProvider(), store, 'v', 'm');
+    await a.init({ maxPeople: 1, segmentation: true });
+    for (const ts of timestamps.slice(0, 10)) await a.detect(FAKE_FRAME, ts);
+    const b = new CachedPoseProvider(new FakeProvider(), store, 'v', 'm');
+    await render(b);
+    expect(b.counters).toEqual({ inferenceCalls: 20, hits: 10, misses: 20 });
+    expect((await store.stats('v', 'm')).frames).toBe(30);
+  });
+
+  it('lookup reads without a frame and without inference', async () => {
+    const store = new MemoryPoseCacheStore();
+    await render(new CachedPoseProvider(new FakeProvider(), store, 'v', 'm'));
+    const c = new CachedPoseProvider(new FakeProvider(), store, 'v', 'm');
+    expect((await c.lookup(timestamps[3]!))?.sourceTimestampUs).toBe(timestamps[3]);
+    expect(await c.lookup(123)).toBeUndefined();
+    expect(c.counters.inferenceCalls).toBe(0);
+  });
+});
+
+describe('mask downscale', () => {
+  it('scales the long edge to 256 and keeps aspect', () => {
+    const m = downscaleMask(new Float32Array(1920 * 1080).fill(1), 1920, 1080, 256);
+    expect([m.width, m.height]).toEqual([256, 144]);
+    expect(m.data.every((v) => v === 255)).toBe(true);
+  });
+
+  it('area-averages', () => {
+    // 4x2 -> 2x1: left half [0,1,0,1] avg 0.5, right half all 1.
+    const src = new Float32Array([0, 1, 1, 1, 1, 0, 1, 1]);
+    const m = downscaleMask(src, 4, 2, 2);
+    expect(Array.from(m.data)).toEqual([128, 255]);
+  });
+
+  it('never upscales', () => {
+    const m = downscaleMask(new Float32Array(100 * 50), 100, 50, 256);
+    expect([m.width, m.height]).toEqual([100, 50]);
+  });
+});
