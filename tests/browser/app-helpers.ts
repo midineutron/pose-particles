@@ -11,10 +11,10 @@ const PERSON_DIR = 'fixtures-out/person';
 
 /**
  * A clip with a real person in it: the public MediaPipe sample photo panned
- * left and right on a 960x540 black canvas. Returns null when the image
+ * left and right on a 16:9 black canvas (default 960x540). Returns null when the image
  * cannot be downloaded (tests then skip).
  */
-export async function ensurePersonVideo(seconds: number, fps = 30): Promise<string | null> {
+export async function ensurePersonVideo(seconds: number, fps = 30, height = 540): Promise<string | null> {
   mkdirSync(PERSON_DIR, { recursive: true });
   const img = join(PERSON_DIR, 'pose.jpg');
   if (!existsSync(img)) {
@@ -26,12 +26,14 @@ export async function ensurePersonVideo(seconds: number, fps = 30): Promise<stri
       return null;
     }
   }
-  const file = join(PERSON_DIR, `person-${seconds}s-${fps}fps.mp4`);
+  const width = Math.round((height * 16) / 9);
+  const imgW = Math.round((height * 1000) / 667 / 2) * 2;
+  const file = join(PERSON_DIR, `person-${seconds}s-${fps}fps${height === 540 ? '' : `-${height}p`}.mp4`);
   if (!existsSync(file)) {
     execFileSync('ffmpeg', [
       '-y', '-hide_banner', '-loglevel', 'error', '-loop', '1', '-i', img,
-      '-f', 'lavfi', '-i', `color=black:s=960x540:r=${fps}:d=${seconds}`,
-      '-filter_complex', "[0:v]scale=810:540[p];[1:v][p]overlay=x='75+60*sin(2*PI*t/2)':y=0:shortest=1,format=yuv420p",
+      '-f', 'lavfi', '-i', `color=black:s=${width}x${height}:r=${fps}:d=${seconds}`,
+      '-filter_complex', `[0:v]scale=${imgW}:${height}[p];[1:v][p]overlay=x='${(width - imgW) / 2}+${height / 9}*sin(2*PI*t/2)':y=0:shortest=1,format=yuv420p`,
       '-c:v', 'libx264', '-preset', 'veryfast', '-r', String(fps), '-t', String(seconds), file,
     ]);
   }
