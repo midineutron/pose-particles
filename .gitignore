@@ -4,3 +4,8 @@ dist/
 .claude/swarm/
 .worktrees/
 *.local
+test-results/
+playwright-report/
+fixtures-out/
+*.mp4
+*.wav
