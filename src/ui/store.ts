@@ -3,11 +3,10 @@
  * Panels mutate it through these methods and subscribe to changes; the frame
  * loop reads snapshot() / resolve inputs from it.
  */
-import { PRESET_VERSION } from '../core';
-import type { MappingDef, MappingPreset } from '../mapping';
+import { PRESET_VERSION, type Mapping, type Preset } from '../core';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-export type EditableMapping = Mutable<MappingDef>;
+export type EditableMapping = Mutable<Mapping>;
 
 export interface EditablePreset {
   name: string;
@@ -32,22 +31,22 @@ export class UiStore {
   readonly musical: MusicalSettings = { bpm: 120, downbeatOffsetMs: 0, beatsPerBar: 4 };
   private readonly listeners = new Set<(kind: ChangeKind) => void>();
 
-  constructor(initial: MappingPreset) {
+  constructor(initial: Preset) {
     this.preset = UiStore.toEditable(initial);
   }
 
-  static toEditable(p: MappingPreset): EditablePreset {
-    const { version: _v, name, seed, params, mappings, ...extra } = structuredClone(p) as MappingPreset & Record<string, unknown>;
+  static toEditable(p: Preset): EditablePreset {
+    const { version: _v, name, seed, params, mappings, ...extra } = structuredClone(p) as Preset & Record<string, unknown>;
     return { name, seed, params: { ...params }, mappings: mappings.map((m) => ({ ...m })), extra };
   }
 
   /** Immutable snapshot in preset form (deep copy). */
-  snapshot(): MappingPreset {
+  snapshot(): Preset {
     const p = structuredClone(this.preset);
     return { version: PRESET_VERSION, name: p.name, seed: p.seed, params: p.params, mappings: p.mappings, ...p.extra };
   }
 
-  load(p: MappingPreset): void {
+  load(p: Preset): void {
     this.preset = UiStore.toEditable(p);
     this.emit('preset');
   }

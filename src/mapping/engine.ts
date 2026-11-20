@@ -20,10 +20,7 @@
  * other modules keep working.
  */
 import type { FeatureFrame, Mapping, MappingSource, MusicalTime, ParamRegistry, ResolvedParams } from '../core';
-import { applyCurve, type MappingCurve } from './curves';
-
-/** A Mapping whose curve may be one of the engine's extra curves. */
-export type MappingDef = Omit<Mapping, 'curve'> & { readonly curve: MappingCurve };
+import { applyCurve } from './curves';
 
 export interface MappingInputs {
   readonly features: FeatureFrame;
@@ -58,7 +55,7 @@ export interface MappingEval {
   readonly output: number;
 }
 
-export function evaluateMapping(m: MappingDef, inputs: MappingInputs): MappingEval {
+export function evaluateMapping(m: Mapping, inputs: MappingInputs): MappingEval {
   const input = readSource(m.source, inputs);
   const t = normalizeInput(input, m.inMin, m.inMax);
   const shaped = applyCurve(m.curve, t);
@@ -66,14 +63,14 @@ export function evaluateMapping(m: MappingDef, inputs: MappingInputs): MappingEv
 }
 
 const lerp = (a: number, b: number, k: number): number => a + (b - a) * k;
-const amountOf = (m: MappingDef): number => {
+const amountOf = (m: Mapping): number => {
   const a = m.amount ?? 1;
   return a <= 0 ? 0 : a >= 1 ? 1 : a;
 };
 
 export interface ResolveInput extends MappingInputs {
   readonly params: Readonly<Record<string, number>>;
-  readonly mappings: readonly MappingDef[];
+  readonly mappings: readonly Mapping[];
 }
 
 /**

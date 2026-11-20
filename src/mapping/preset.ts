@@ -7,42 +7,14 @@
  * bit-identical (criterion 7). JSON cannot represent -0, so -0 is
  * canonicalized to 0 on save.
  */
-import { CURVE_TYPES, PRESET_VERSION, migratePreset, validatePreset, type Preset } from '../core';
-import { isMappingCurve } from './curves';
-import type { MappingDef } from './engine';
-
-/** A Preset whose mappings may use the engine's extra curves. */
-export type MappingPreset = Omit<Preset, 'mappings'> & { readonly mappings: readonly MappingDef[] };
-
-export type PresetResult = { ok: true; preset: MappingPreset } | { ok: false; errors: string[] };
+import { PRESET_VERSION, validatePreset, type Preset, type ValidationResult } from '../core';
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
-const coreCurve = (c: unknown): boolean => (CURVE_TYPES as readonly unknown[]).includes(c);
-
-/**
- * Migrate + validate via core, accepting the engine's extra curves. Core
- * validatePreset rejects curves it does not list, so extra curves are swapped
- * for 'linear' for the structural check only and restored afterwards.
- */
-export function validateMappingPreset(raw: unknown): PresetResult {
-  const data = migratePreset(raw);
-  if (!isObj(data) || !Array.isArray(data.mappings)) {
-    const r = validatePreset(data);
-    return r.ok ? { ok: true, preset: r.preset } : r;
-  }
-  const original = data.mappings as unknown[];
-  const shimmed = original.map((m) =>
-    isObj(m) && !coreCurve(m.curve) && isMappingCurve(m.curve) ? { ...m, curve: 'linear' } : m,
-  );
-  const r = validatePreset({ ...data, mappings: shimmed });
-  if (!r.ok) return r;
-  return { ok: true, preset: { ...r.preset, mappings: original as MappingDef[] } };
-}
 
 const canon = (n: number): number => (Object.is(n, -0) ? 0 : n);
 
 /** Canonical JSON-ready object: known fields first in a fixed order, unknown fields preserved after. */
-export function toPresetJson(p: MappingPreset): Record<string, unknown> {
+export function toPresetJson(p: Preset): Record<string, unknown> {
   const { version, name, seed, params, mappings, ...extra } = p;
   const outParams: Record<string, number> = {};
   for (const id of Object.keys(params).sort()) outParams[id] = canon(params[id]!);
@@ -70,22 +42,22 @@ export function toPresetJson(p: MappingPreset): Record<string, unknown> {
   };
 }
 
-export function serializePreset(p: MappingPreset): string {
+export function serializePreset(p: Preset): string {
   return JSON.stringify(toPresetJson(p), null, 2);
 }
 
-export function parsePreset(text: string): PresetResult {
+export function parsePreset(text: string): ValidationResult {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (e) {
     return { ok: false, errors: [`invalid JSON: ${(e as Error).message}`] };
   }
-  return validateMappingPreset(raw);
+  return validatePreset(raw);
 }
 
 /** Empty preset at the current version. */
-export function emptyPreset(name = 'untitled', seed = 1): MappingPreset {
+export function emptyPreset(name = 'untitled', seed = 1): Preset {
   return { version: PRESET_VERSION, name, seed, params: {}, mappings: [] };
 }
 
@@ -125,16 +97,16 @@ export class PresetLibrary {
   }
 
   /** Save under preset.name, replacing any existing entry. */
-  save(p: MappingPreset): void {
+  save(p: Preset): void {
     const all = this.read();
     all[p.name] = toPresetJson(p);
     this.write(all);
   }
 
-  load(name: string): PresetResult {
+  load(name: string): ValidationResult {
     const all = this.read();
     if (!(name in all)) return { ok: false, errors: [`no preset named ${name}`] };
-    return validateMappingPreset(all[name]);
+    return validatePreset(all[name]);
   }
 
   remove(name: string): void {

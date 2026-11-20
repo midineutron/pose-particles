@@ -1,24 +1,8 @@
 /**
- * Mapping curves: shape a normalized input t in [0, 1] to [0, 1].
- *
- * Core's CurveType is the persisted set. EXTRA_CURVES are curves this module
- * implements that core does not list yet (change requested); once core adds
- * them, MappingCurve collapses to CurveType and the compat shim in preset.ts
- * becomes a no-op.
+ * Mapping curves: shape a normalized input t in [0, 1] to [0, 1]. The curve
+ * set is core's CURVE_TYPES; this file defines their semantics.
  */
-import { CURVE_TYPES, type CurveType } from '../core';
-
-export const EXTRA_CURVES = ['easeIn', 'easeOut', 'sine'] as const;
-export type ExtraCurve = (typeof EXTRA_CURVES)[number];
-export type MappingCurve = CurveType | ExtraCurve;
-
-/** Every curve the engine evaluates, core curves first, no duplicates. */
-export const MAPPING_CURVES: readonly MappingCurve[] = [
-  ...CURVE_TYPES,
-  ...EXTRA_CURVES.filter((c) => !(CURVE_TYPES as readonly string[]).includes(c)),
-];
-
-export const isMappingCurve = (v: unknown): v is MappingCurve => MAPPING_CURVES.includes(v as MappingCurve);
+import type { CurveType } from '../core';
 
 /** Steepness of 'exp' and 'log'. exp and log are exact inverses of each other. */
 const K = 4;
@@ -38,7 +22,7 @@ const EXP_NORM = Math.exp(K) - 1;
  * - step:       0 below 0.5, 1 at or above
  * - sine:       0.5 - 0.5 cos(2 pi t)
  */
-export function applyCurve(curve: MappingCurve, t: number): number {
+export function applyCurve(curve: CurveType, t: number): number {
   const x = t <= 0 ? 0 : t >= 1 ? 1 : t;
   switch (curve) {
     case 'linear':

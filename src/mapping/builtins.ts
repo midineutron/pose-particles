@@ -3,10 +3,9 @@
  * (particles.*, post.*); ids not registered at load time are preserved and
  * take effect once their module registers them.
  */
-import { PRESET_VERSION } from '../core';
-import type { MappingPreset } from './preset';
+import { PRESET_VERSION, type Preset } from '../core';
 
-export const BUILTIN_PRESETS: readonly MappingPreset[] = [
+export const BUILTIN_PRESETS: readonly Preset[] = [
   {
     version: PRESET_VERSION,
     name: 'Pulse (builtin)',

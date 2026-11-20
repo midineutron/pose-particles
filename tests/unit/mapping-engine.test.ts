@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { NO_MUSICAL_TIME, ParamRegistry, ZERO_FEATURES, musicalTimeFromBeat, type FeatureFrame } from '../../src/core';
-import { MAPPING_CURVES, applyCurve, evaluateMapping, normalizeInput, resolveParams, type MappingDef } from '../../src/mapping';
+import { CURVE_TYPES, NO_MUSICAL_TIME, ParamRegistry, ZERO_FEATURES, musicalTimeFromBeat, type FeatureFrame, type Mapping } from '../../src/core';
+import { applyCurve, evaluateMapping, normalizeInput, resolveParams } from '../../src/mapping';
 
 const reg = (): ParamRegistry => {
   const r = new ParamRegistry();
@@ -12,7 +12,7 @@ const reg = (): ParamRegistry => {
   return r;
 };
 
-const m = (over: Partial<MappingDef>): MappingDef => ({
+const m = (over: Partial<Mapping>): Mapping => ({
   source: 'feature.low', target: 'p.a', inMin: 0, inMax: 1, outMin: 0, outMax: 1, curve: 'linear', mode: 'add', ...over,
 });
 
@@ -31,9 +31,9 @@ describe('curves', () => {
     step: [0, 0, 1],
     sine: [0, 0.5, 0],
   };
-  it('covers every curve', () => expect([...MAPPING_CURVES].sort()).toEqual(Object.keys(expected).sort()));
+  it('covers every curve', () => expect([...CURVE_TYPES].sort()).toEqual(Object.keys(expected).sort()));
   it.each(Object.entries(expected))('%s', (curve, [a, b, c]) => {
-    const f = (t: number) => applyCurve(curve as MappingDef['curve'], t);
+    const f = (t: number) => applyCurve(curve as Mapping['curve'], t);
     expect(f(0)).toBeCloseTo(a, 12);
     expect(f(0.25)).toBeCloseTo(b, 12);
     expect(f(1)).toBeCloseTo(c, 12);
@@ -70,7 +70,7 @@ describe('ranges', () => {
 
 describe('resolveParams', () => {
   const r = reg();
-  const resolve = (mappings: MappingDef[], params: Record<string, number> = {}, f: Partial<FeatureFrame> = { low: 0.5 }) =>
+  const resolve = (mappings: Mapping[], params: Record<string, number> = {}, f: Partial<FeatureFrame> = { low: 0.5 }) =>
     resolveParams(r, { params, mappings, ...inputs(f) });
 
   it('falls back to defaults, applies preset params, clamps to ParamDef ranges', () => {

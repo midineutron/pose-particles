@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { PRESET_VERSION, ParamRegistry, makeFrameClock, migratePreset, musicalTimeFromBeat, type FeatureFrame, type ResolvedParams } from '../../src/core';
+import {
+  PRESET_VERSION,
+  ParamRegistry,
+  makeFrameClock,
+  migratePreset,
+  musicalTimeFromBeat,
+  validatePreset,
+  type FeatureFrame,
+  type Preset,
+  type ResolvedParams,
+} from '../../src/core';
 import {
   BUILTIN_PRESETS,
   PresetLibrary,
@@ -7,9 +17,7 @@ import {
   resolveParams,
   serializePreset,
   toPresetJson,
-  validateMappingPreset,
   type KeyValueStore,
-  type MappingPreset,
 } from '../../src/mapping';
 
 const registry = (): ParamRegistry => {
@@ -34,7 +42,7 @@ function frames(n: number): { features: FeatureFrame; beat: number }[] {
   return out;
 }
 
-const full: MappingPreset = {
+const full: Preset = {
   version: PRESET_VERSION,
   name: 'full',
   seed: 987654321,
@@ -48,7 +56,7 @@ const full: MappingPreset = {
   ],
 };
 
-const resolveAll = (p: MappingPreset, r = registry()): ResolvedParams[] =>
+const resolveAll = (p: Preset, r = registry()): ResolvedParams[] =>
   frames(240).map(({ features, beat }) => resolveParams(r, { params: p.params, mappings: p.mappings, features, musical: musicalTimeFromBeat(beat, 126, 4) }));
 
 /** Bit-level comparison (Object.is distinguishes -0 and NaN, unlike ===). */
@@ -62,7 +70,7 @@ function bitIdentical(a: ResolvedParams[], b: ResolvedParams[]): boolean {
   });
 }
 
-function roundTrip(p: MappingPreset, serialize: (p: MappingPreset) => string = serializePreset): MappingPreset {
+function roundTrip(p: Preset, serialize: (p: Preset) => string = serializePreset): Preset {
   const r = parsePreset(serialize(p));
   if (!r.ok) throw new Error(r.errors.join('; '));
   return r.preset;
@@ -100,14 +108,14 @@ describe('preset round trip (criterion 7 support)', () => {
   });
 
   it('carries unknown top-level and mapping fields through', () => {
-    const extra = { ...full, futureField: { a: 1 }, mappings: [{ ...full.mappings[0]!, futureMappingField: 'x' }] } as unknown as MappingPreset;
+    const extra = { ...full, futureField: { a: 1 }, mappings: [{ ...full.mappings[0]!, futureMappingField: 'x' }] } as unknown as Preset;
     expect(roundTrip(extra)).toEqual(extra);
   });
 
   it('teeth: a serializer that drops a field is caught by the round-trip checks', () => {
-    const dropsAmount = (p: MappingPreset) =>
+    const dropsAmount = (p: Preset) =>
       JSON.stringify({ ...toPresetJson(p), mappings: p.mappings.map(({ amount: _a, ...m }) => m) });
-    const dropsUnknownParams = (p: MappingPreset) =>
+    const dropsUnknownParams = (p: Preset) =>
       JSON.stringify({ ...toPresetJson(p), params: Object.fromEntries(Object.entries(p.params).filter(([k]) => !k.startsWith('unregistered.'))) });
     for (const bad of [dropsAmount, dropsUnknownParams]) {
       const loaded = roundTrip(full, bad);
@@ -134,11 +142,11 @@ describe('validation and migration', () => {
     expect(migratePreset(raw)).toBe(raw);
   });
 
-  it('accepts the extra curves but still rejects unknown ones and bad structure', () => {
-    expect(validateMappingPreset(toPresetJson(full)).ok).toBe(true);
-    const bad = validateMappingPreset({ ...toPresetJson(full), mappings: [{ ...full.mappings[0], curve: 'cubic' }] });
+  it('accepts every core curve but rejects unknown ones and bad structure', () => {
+    expect(validatePreset(toPresetJson(full)).ok).toBe(true);
+    const bad = validatePreset({ ...toPresetJson(full), mappings: [{ ...full.mappings[0], curve: 'cubic' }] });
     expect(bad.ok).toBe(false);
-    expect(validateMappingPreset({ ...toPresetJson(full), version: 99 }).ok).toBe(false);
+    expect(validatePreset({ ...toPresetJson(full), version: 99 }).ok).toBe(false);
     expect(parsePreset('{not json').ok).toBe(false);
   });
 

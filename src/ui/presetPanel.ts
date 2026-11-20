@@ -3,7 +3,8 @@
  * save, delete, JSON download/upload.
  */
 import type { FolderApi, ListBladeApi } from 'tweakpane';
-import { BUILTIN_PRESETS, PresetLibrary, type MappingPreset, type PresetResult } from '../mapping';
+import type { Preset, ValidationResult } from '../core';
+import { BUILTIN_PRESETS, PresetLibrary } from '../mapping';
 import { downloadPreset, pickPresetFile } from './presetFiles';
 import type { UiStore } from './store';
 
@@ -76,12 +77,12 @@ export class PresetPanel {
   }
 
   /** Load a validated preset (or report errors). */
-  apply(r: PresetResult): void {
+  apply(r: ValidationResult): void {
     if (!r.ok) return this.report(`invalid preset: ${r.errors.join('; ')}`);
     this.load(r.preset);
   }
 
-  load(p: MappingPreset): void {
+  load(p: Preset): void {
     this.store.load(p);
     this.report(`loaded ${p.name}`);
     this.rebuild();

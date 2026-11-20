@@ -4,8 +4,8 @@
  * updateMeters() once per displayed frame with that frame's inputs.
  */
 import type { FolderApi } from 'tweakpane';
-import { MAPPING_MODES, MAPPING_SOURCES, type ParamRegistry } from '../core';
-import { MAPPING_CURVES, evaluateMapping, type MappingInputs } from '../mapping';
+import { CURVE_TYPES, MAPPING_MODES, MAPPING_SOURCES, type ParamRegistry } from '../core';
+import { evaluateMapping, type MappingInputs } from '../mapping';
 import type { EditableMapping, UiStore } from './store';
 
 const asOptions = (xs: readonly string[]): Record<string, string> => Object.fromEntries(xs.map((x) => [x, x]));
@@ -69,7 +69,7 @@ export class MappingEditor {
       f.addBinding(m, 'source', { options: asOptions(MAPPING_SOURCES) }).on('change', () => (retitle(), this.changed()));
       f.addBinding(m, 'target', { options: targets }).on('change', () => (retitle(), this.changed()));
       for (const k of ['inMin', 'inMax', 'outMin', 'outMax'] as const) f.addBinding(m, k).on('change', () => this.changed());
-      f.addBinding(m, 'curve', { options: asOptions(MAPPING_CURVES) }).on('change', () => this.changed());
+      f.addBinding(m, 'curve', { options: asOptions(CURVE_TYPES) }).on('change', () => this.changed());
       f.addBinding(m, 'mode', { options: asOptions(MAPPING_MODES) }).on('change', () => this.changed());
       if (m.amount === undefined) m.amount = 1;
       f.addBinding(m, 'amount', { min: 0, max: 1 }).on('change', () => this.changed());
