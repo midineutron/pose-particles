@@ -119,11 +119,14 @@ access for the MediaPipe CDN and download a public MediaPipe sample photo to bui
 | `app-preview.spec.ts` | Preview reads the offline features by audio time; no body before the offset video start |
 | `app-build.spec.ts` | AudioWorklet and pose worker load from the production bundle (`PW_PREVIEW=1`) |
 | `app-perf.spec.ts` | Criterion 5 measurement (`PERF=1`) |
+| `app-memory.spec.ts` | Criterion 4 through the app pipeline (`APP_MEMORY=1`): 6-min 1080p60, 1M, synthetic poses behind the real cache, heap growth + render speed per minute |
+| `particles-orientation.spec.ts` | Builtin presets look the same at 1920x1080 and 1080x1920 (no portrait overexposure) |
 
 ```sh
 PW_PREVIEW=1 npx playwright test app-build       # against vite build + preview
 LIVE_SECONDS=300 npx playwright test app-live    # criterion 9: 5-minute live run
 PERF=1 PERF_SECONDS=30 npx playwright test app-perf   # criterion 5: 1080p60, 1M, extrapolated to 4 min
+APP_MEMORY=1 npx playwright test app-memory      # criterion 4: 6-min render (APP_MEMORY_MINUTES, APP_MEMORY_COUNT)
 ```
 
 ### Layout
