@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>pose-particles: audio features</title>
+    <style>
+      body { margin: 16px; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+      canvas { display: block; background: #000; margin-top: 8px; width: 100%; }
+      .row { display: flex; gap: 12px; align-items: center; margin: 6px 0; }
+      .legend span { margin-right: 12px; }
+      #meters div { height: 14px; background: #333; margin: 3px 0; width: 400px; }
+      #meters i { display: block; height: 100%; }
+    </style>
+  </head>
+  <body>
+    <h3>Offline pre-pass</h3>
+    <div class="row">
+      <input type="file" id="file" accept="audio/*,video/*" />
+      <label>fps <select id="fps"><option>30</option><option selected>60</option></select></label>
+      <label>sample rate <select id="sr"><option>44100</option><option selected>48000</option></select></label>
+      <span id="info"></span>
+    </div>
+    <div class="row legend">
+      <span style="color:#e44">low</span><span style="color:#4c4">mid</span><span style="color:#48f">high</span>
+      <span style="color:#fff">onset</span><span style="color:#fc3">loudness</span>
+      <label>zoom <input type="range" id="zoom" min="1" max="64" value="1" /></label>
+      <label>scroll <input type="range" id="scroll" min="0" max="1000" value="0" /></label>
+    </div>
+    <canvas id="plot" width="1600" height="420"></canvas>
+    <h3>Live analyzer</h3>
+    <div class="row"><button id="mic">Start mic</button><span id="mode"></span></div>
+    <div id="meters"></div>
+    <script type="module" src="./audio.ts"></script>
+  </body>
+</html>
