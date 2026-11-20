@@ -56,6 +56,12 @@ export class Mp4EncoderSink implements FrameSink {
   private heldAudio: { data: Uint8Array; start: number; meta: EncodedAudioChunkMetadata | undefined } | null = null;
   /** Codec string actually configured (for reporting). */
   videoCodec = '';
+  /**
+   * Wall-clock profile (reporting only): captureMs = VideoFrame from canvas +
+   * encode() submit (includes waiting for the GPU frame), waitMs = encoder and
+   * muxer backpressure.
+   */
+  readonly timing = { captureMs: 0, waitMs: 0 };
 
   constructor(private readonly opts: Mp4SinkOptions) {}
 
@@ -175,6 +181,7 @@ export class Mp4EncoderSink implements FrameSink {
     this.check();
     const info = this.info;
     if (!info || !this.video) throw new Error('Mp4EncoderSink.writeFrame before begin');
+    const t0 = performance.now();
     const vf = new VideoFrame(frame.canvas, { timestamp: frame.timestampUs, duration: frameDurationUs(info.fps) });
     try {
       const kfEvery = Math.max(1, Math.round((this.opts.keyframeIntervalSec ?? 2) * info.fps));
@@ -183,11 +190,14 @@ export class Mp4EncoderSink implements FrameSink {
       vf.close();
     }
     if (this.opts.audio) this.sendAudio(frameToSample(frame.frameIndex + 1, info.fps, this.opts.audio.sampleRate));
+    const t1 = performance.now();
 
     const maxQ = this.opts.maxQueue ?? 4;
     while (this.video.encodeQueueSize > maxQ) await waitDequeue(this.video);
     while (this.audio && this.audio.encodeQueueSize > maxQ) await waitDequeue(this.audio);
     if (this.pendingMux > (this.opts.maxPendingMux ?? 16)) await this.muxChain;
+    this.timing.captureMs += t1 - t0;
+    this.timing.waitMs += performance.now() - t1;
     this.check();
   }
 

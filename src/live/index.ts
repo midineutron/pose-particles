@@ -1,3 +1,8 @@
 // live/: Live mode: device pickers, getUserMedia, Web MIDI, fullscreen, recovery, preview mode.
 // Contracts live in src/core (read-only for module owners).
-export {};
+
+export { RealtimeEngine, SampleRing, type EngineConfig, type EngineOptions, type EngineState, type EngineTick, type RealtimeInputs } from './engine';
+export { LivePoseTracker, LIVE_MODEL_ID, LIVE_MODEL_URL, livePoseConfig, type LivePoseModel, type PoseTrackerStats, type TimestampMode } from './poseTracker';
+export { CameraInput, type CameraStatus } from './camera';
+export { LiveAudioInput } from './audioInput';
+export * from './devices';

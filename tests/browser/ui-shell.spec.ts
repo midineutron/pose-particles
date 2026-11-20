@@ -21,14 +21,15 @@ test('controls are generated from the registry and mode switcher toggles panels'
   for (const mode of ['offline', 'live', 'preview'] as const) {
     await page.click(`#modes button[data-mode="${mode}"]`);
     await expect(page.locator(`#mode-panels [data-mode="${mode}"]`)).toBeVisible();
-    await expect(page.locator('#mode-panels section:visible')).toHaveCount(1);
+    await expect(page.locator('#mode-panels section[data-mode]:visible')).toHaveCount(1);
     expect(await page.evaluate(() => (window as Win).__app!.mode)).toBe(mode);
   }
 
-  // The canvas lives outside the controls; hiding the UI leaves the stage.
+  // The output stage lives outside the controls; hiding the UI leaves the stage.
   await page.keyboard.press('h');
   await expect(controls).toBeHidden();
-  await expect(page.locator('#stage canvas')).toBeVisible();
+  await expect(page.locator('#mode-panels')).toBeHidden();
+  await expect(page.locator('#stage')).toBeVisible();
   await page.keyboard.press('h');
   await expect(controls).toBeVisible();
   await expect(page.locator('#status')).toContainText('frame:');

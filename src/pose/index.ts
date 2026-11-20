@@ -7,3 +7,4 @@ export * from './codec';
 export * from './cache';
 export * from './videoHash';
 export { MediaPipePoseProvider } from './mediapipeProvider';
+export { SmoothedPoseProvider } from './smoothedProvider';

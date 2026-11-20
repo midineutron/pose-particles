@@ -7,21 +7,37 @@
     <style>
       html, body { margin: 0; height: 100%; background: #000; color: #ccc; font: 13px system-ui, sans-serif; overflow: hidden; }
       #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #000; }
-      #stage canvas { max-width: 100%; max-height: 100%; }
+      #stage canvas, #stage video { max-width: 100%; max-height: 100%; }
+      #stage video { position: absolute; }
+      #stage video.behind { opacity: 0; z-index: -1; pointer-events: none; }
+      #stage-hint { position: absolute; opacity: 0.6; pointer-events: none; text-align: center; }
       #modes { position: fixed; top: 8px; left: 8px; display: flex; gap: 4px; }
       #modes button { background: #222; color: #ccc; border: 1px solid #444; padding: 4px 10px; cursor: pointer; }
       #modes button[aria-pressed='true'] { background: #445; color: #fff; }
-      #mode-panels { position: fixed; top: 40px; left: 8px; max-width: 360px; }
-      #mode-panels section { background: rgba(20, 20, 24, 0.85); border: 1px solid #333; padding: 8px 10px; }
-      #mode-panels h2 { margin: 0 0 4px; font-size: 13px; }
-      #mode-panels p { margin: 0; opacity: 0.7; }
+      #mode-panels { position: fixed; top: 40px; left: 8px; width: 380px; max-height: calc(100% - 80px); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+      #mode-panels section { background: rgba(20, 20, 24, 0.88); border: 1px solid #333; padding: 8px 10px; }
+      #mode-panels h2 { margin: 0 0 6px; font-size: 13px; }
+      #mode-panels p { margin: 4px 0; opacity: 0.7; }
+      #mode-panels label { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+      #mode-panels label > span:first-child { width: 80px; flex: none; opacity: 0.8; }
+      #mode-panels select, #mode-panels input[type='number'] { background: #111; color: #ddd; border: 1px solid #444; min-width: 0; flex: 1; }
+      #mode-panels input[type='file'] { flex: 1; min-width: 0; }
+      #mode-panels button { background: #222; color: #ddd; border: 1px solid #555; padding: 3px 8px; cursor: pointer; }
+      #mode-panels button:disabled { opacity: 0.4; cursor: default; }
+      .row { display: flex; align-items: center; gap: 4px; margin: 4px 0; flex-wrap: wrap; }
+      .row input[type='range'] { flex: 1; }
+      .readout { font: 12px ui-monospace, monospace; white-space: pre; opacity: 0.85; margin-top: 4px; }
+      .warn { color: #fb4; }
+      progress { width: 100%; }
       #controls { position: fixed; top: 8px; right: 8px; width: 320px; max-height: calc(100% - 16px); overflow-y: auto; }
       #status { position: fixed; bottom: 8px; left: 8px; opacity: 0.7; }
+      #sources { position: fixed; left: 0; top: 0; width: 2px; height: 2px; overflow: hidden; opacity: 0; pointer-events: none; }
       [hidden] { display: none !important; }
     </style>
   </head>
   <body>
-    <div id="stage"><canvas id="c"></canvas></div>
+    <div id="stage"><div id="stage-hint"></div></div>
+    <div id="sources"></div>
     <div id="modes" role="group" aria-label="Mode">
       <button data-mode="offline">Offline</button>
       <button data-mode="live">Live</button>
@@ -29,17 +45,54 @@
       <button id="fullscreen" title="Fullscreen output (F); hide controls (H)">Fullscreen</button>
     </div>
     <div id="mode-panels">
+      <section id="media" aria-label="Media">
+        <h2>Media</h2>
+        <label><span>Song</span><input type="file" id="song-file" accept="audio/*,video/mp4,.wav,.mp3,.m4a,.aac,.flac" /></label>
+        <label><span>Video</span><input type="file" id="video-file" accept="video/*" /></label>
+        <label><span>Video end</span><select id="end-mode"><option value="hold">hold last frame</option><option value="loop">loop</option></select></label>
+        <div class="row">
+          <button id="play">Play</button>
+          <input type="range" id="scrub" min="0" max="1" step="0.0001" value="0" />
+          <span id="time">0.000 s</span>
+        </div>
+        <div class="row">
+          <span>A/V offset</span>
+          <input type="number" id="offset" step="1" value="0" style="width: 80px" /> ms
+          <button data-nudge="-100">-100</button><button data-nudge="-10">-10</button><button data-nudge="-1">-1</button>
+          <button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="100">+100</button>
+        </div>
+        <p>Offset &gt; 0 delays the video. Scrub and play to line up a visual hit with the music.</p>
+        <div id="media-status" class="readout"></div>
+      </section>
       <section data-mode="offline" hidden>
         <h2>Offline render</h2>
-        <p>Song + video in, frame-exact MP4 out. Wired by integration.</p>
+        <label><span>Output</span><select id="out-preset"></select></label>
+        <label><span>Particles</span><input type="number" id="offline-count" min="1000" step="100000" /></label>
+        <div class="row">
+          <button id="render">Render to file...</button>
+          <button id="cancel" disabled>Cancel</button>
+        </div>
+        <progress id="render-progress" max="1" value="0"></progress>
+        <div id="render-status" class="readout"></div>
+        <div class="row"><span id="cache-status" class="readout"></span><button id="cache-clear">Clear pose cache</button></div>
       </section>
       <section data-mode="live" hidden>
         <h2>Live</h2>
-        <p>Webcam + live audio + MIDI clock. Wired by integration.</p>
+        <div class="row"><button id="live-start">Start live</button><button id="live-stop" disabled>Stop</button></div>
+        <label><span>Camera</span><select id="live-camera"></select></label>
+        <label><span>Audio in</span><select id="live-audio"></select></label>
+        <label><span>MIDI clock</span><select id="live-midi"><option value="">(none)</option></select><button id="live-midi-enable">Enable MIDI</button></label>
+        <label><span>Pose model</span><select id="live-model"><option value="full">full (faster)</option><option value="heavy">heavy</option></select></label>
+        <label><span>Output</span><select id="live-output"><option value="1920x1080">1920x1080</option><option value="1080x1920">1080x1920</option></select></label>
+        <label><span>Particles</span><input type="number" id="live-count" min="1000" step="10000" /></label>
+        <div id="live-readout" class="readout"></div>
+        <p>Space or B: downbeat (bar phase 0 on the next frame). F: fullscreen output. H: hide controls.</p>
       </section>
       <section data-mode="preview" hidden>
         <h2>Preview</h2>
-        <p>Real-time playback of uploaded files using offline features. Wired by integration.</p>
+        <p>Plays the song + video from Media in real time through the live path, with the offline pre-pass features and the manual BPM. Not frame-exact; use Offline to render.</p>
+        <label><span>Particles</span><input type="number" id="preview-count" min="1000" step="10000" /></label>
+        <div id="preview-readout" class="readout"></div>
       </section>
     </div>
     <div id="controls"></div>
