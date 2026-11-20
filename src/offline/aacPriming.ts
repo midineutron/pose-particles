@@ -9,6 +9,13 @@
 const cache = new Map<string, Promise<number>>();
 
 export const AAC_FRAME = 1024;
+/** Largest plausible AAC encoder delay (2112 on macOS, 1024 for ffmpeg/FDK). */
+export const MAX_AAC_PRIMING = 4096;
+
+/** Sanity clamp for a measured priming: a decoder that adds its own delay would otherwise shift the song. */
+export function clampAacPriming(samples: number): number {
+  return Math.min(MAX_AAC_PRIMING, Math.max(0, Math.round(samples)));
+}
 
 export function measureAacPriming(config: AudioEncoderConfig): Promise<number> {
   const key = `${config.codec}/${config.sampleRate}/${config.numberOfChannels}/${config.bitrate ?? ''}`;
@@ -67,6 +74,7 @@ async function measure(config: AudioEncoderConfig): Promise<number> {
   await dec.flush();
   dec.close();
   if (err) throw err;
-  if (best < at) throw new Error(`AAC priming calibration failed (peak at ${best})`);
+  if (best < 0) throw new Error('AAC priming calibration failed (no decoded output)');
+  // Raw value; the caller clamps it to [0, MAX_AAC_PRIMING] and reports both.
   return best - at;
 }

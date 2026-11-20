@@ -11,7 +11,7 @@
  */
 import { EncodedAudioPacketSource, EncodedPacket, EncodedVideoPacketSource, Mp4OutputFormat, Output } from 'mediabunny';
 import { frameDurationUs, frameToSample, type FrameSink, type SinkFrame, type SinkInfo } from '../core';
-import { AAC_FRAME, measureAacPriming } from './aacPriming';
+import { AAC_FRAME, clampAacPriming, measureAacPriming } from './aacPriming';
 import { avcCodecString, defaultVideoBitrate } from './codec';
 import { planarSlice, type SongPcm } from './pcm';
 import type { RenderTarget } from './targets';
@@ -28,6 +28,12 @@ export interface Mp4SinkOptions {
   readonly maxQueue?: number;
   /** Max outstanding muxer writes before writeFrame() waits (default 16). */
   readonly maxPendingMux?: number;
+  /**
+   * Called synchronously with each captured VideoFrame, before it is encoded
+   * and closed (tests: hash exactly the surface that gets encoded). Borrowed:
+   * clone() it to keep it past the call.
+   */
+  readonly onCapture?: (frame: VideoFrame, frameIndex: number) => void;
 }
 
 const AAC_CODEC = 'mp4a.40.2';
@@ -48,8 +54,10 @@ export class Mp4EncoderSink implements FrameSink {
   private pendingMux = 0;
   private audioSamplesSent = 0;
   private finished = false;
-  /** AAC encoder delay in samples (measured). */
+  /** AAC encoder delay in samples (measured, clamped to [0, MAX_AAC_PRIMING]). */
   private priming = 0;
+  /** AAC priming as measured and as applied (null until begin() configures audio). */
+  aacPriming: { measured: number; applied: number } | null = null;
   /** Index of the next AAC packet in output order. */
   private audioPacketIndex = 0;
   /** Last audio packet, held back so its duration can be trimmed to the song end. */
@@ -97,7 +105,10 @@ export class Mp4EncoderSink implements FrameSink {
       };
       const as = await AudioEncoder.isConfigSupported(aConfig);
       if (!as.supported) throw new Error(`AudioEncoder does not support AAC ${pcm.sampleRate} Hz x${pcm.channels.length}`);
-      this.priming = await measureAacPriming(aConfig);
+      const measured = await measureAacPriming(aConfig);
+      this.priming = clampAacPriming(measured);
+      this.aacPriming = { measured, applied: this.priming };
+      if (this.priming !== measured) console.warn(`AAC priming ${measured} samples is out of range; using ${this.priming}`);
       this.audioSrc = new EncodedAudioPacketSource('aac');
       output.addAudioTrack(this.audioSrc);
       this.audio = new AudioEncoder({
@@ -184,6 +195,7 @@ export class Mp4EncoderSink implements FrameSink {
     const t0 = performance.now();
     const vf = new VideoFrame(frame.canvas, { timestamp: frame.timestampUs, duration: frameDurationUs(info.fps) });
     try {
+      this.opts.onCapture?.(vf, frame.frameIndex);
       const kfEvery = Math.max(1, Math.round((this.opts.keyframeIntervalSec ?? 2) * info.fps));
       this.video.encode(vf, { keyFrame: frame.frameIndex % kfEvery === 0 });
     } finally {
