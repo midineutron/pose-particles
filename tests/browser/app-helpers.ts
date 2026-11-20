@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { TestRenderOptions, TestRenderResult } from '../../src/app/app';
 
-export const APP_OUT_DIR = 'test-results/app-out';
+/** Outside test-results/, which Playwright clears at run start (outputs could vanish mid-test). */
+export const APP_OUT_DIR = 'fixtures-out/app-out';
 const PERSON_IMAGE_URL = 'https://storage.googleapis.com/mediapipe-assets/pose.jpg';
 const PERSON_DIR = 'fixtures-out/person';
 
