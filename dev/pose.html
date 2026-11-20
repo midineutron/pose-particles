@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>pose-particles: pose debug overlay</title>
+    <style>
+      body { margin: 0; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+      #bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 8px; background: #1b1b1b; }
+      #bar label { display: flex; gap: 4px; align-items: center; }
+      #bar input[type='number'] { width: 64px; }
+      #stage { position: relative; display: inline-block; margin: 8px; }
+      #stage video { display: block; max-width: calc(100vw - 16px); max-height: calc(100vh - 140px); }
+      #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+      #status { padding: 0 8px; white-space: pre; font-family: ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <div id="bar">
+      <input id="file" type="file" accept="video/*" />
+      <label>fps <input id="fps" type="number" value="30" min="1" max="240" /></label>
+      <label>delegate <select id="delegate"><option>GPU</option><option>CPU</option></select></label>
+      <button id="step">Step</button>
+      <button id="run">Run frame by frame</button>
+      <button id="live">Play (real time)</button>
+      <button id="stop">Stop</button>
+      <label><input id="smooth" type="checkbox" checked /> one-euro</label>
+      <label>minCutoff <input id="minCutoff" type="number" step="0.1" /></label>
+      <label>beta <input id="beta" type="number" step="0.5" /></label>
+      <label><input id="showMask" type="checkbox" checked /> mask</label>
+      <label><input id="useCache" type="checkbox" checked /> cache</label>
+      <button id="clearCache">Clear cache</button>
+    </div>
+    <div id="status">Load a video file.</div>
+    <div id="stage"><video id="video" muted playsinline></video><canvas id="overlay"></canvas></div>
+    <script type="module" src="/src/pose/debugOverlay.ts"></script>
+  </body>
+</html>
