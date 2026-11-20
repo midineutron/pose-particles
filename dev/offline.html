@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>pose-particles offline render (dev)</title>
+    <style>
+      body { margin: 16px; background: #111; color: #ddd; font: 13px system-ui, sans-serif; }
+      fieldset { border: 1px solid #333; margin: 0 0 12px; }
+      .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+      video, canvas { max-width: 480px; max-height: 270px; background: #000; border: 1px solid #333; }
+      #scrub { width: 480px; }
+      #offset { width: 80px; }
+      progress { width: 320px; }
+    </style>
+  </head>
+  <body>
+    <fieldset>
+      <legend>Inputs</legend>
+      <div class="row">Video <input id="video-file" type="file" accept="video/*" /></div>
+      <div class="row">Song <input id="song-file" type="file" accept="audio/*" /></div>
+    </fieldset>
+    <fieldset>
+      <legend>A/V offset (positive = video later)</legend>
+      <div class="row"><video id="preview" muted playsinline></video><audio id="song"></audio></div>
+      <div class="row">
+        <button id="play">Play</button>
+        <input id="scrub" type="range" min="0" max="1" step="0.001" value="0" />
+        <span id="time">0.000 s</span>
+      </div>
+      <div class="row">
+        Offset <input id="offset" type="number" step="1" value="0" /> ms
+        <button data-nudge="-100">-100</button><button data-nudge="-10">-10</button><button data-nudge="-1">-1</button>
+        <button data-nudge="1">+1</button><button data-nudge="10">+10</button><button data-nudge="100">+100</button>
+      </div>
+    </fieldset>
+    <fieldset>
+      <legend>Render</legend>
+      <div class="row">
+        <select id="preset"></select>
+        <select id="end-mode"><option value="hold">hold last frame</option><option value="loop">loop video</option></select>
+        <button id="render">Render...</button>
+        <button id="cancel" disabled>Cancel</button>
+      </div>
+      <div class="row"><progress id="progress" max="1" value="0"></progress><span id="status"></span></div>
+      <div class="row"><canvas id="out"></canvas></div>
+    </fieldset>
+    <script type="module" src="./offline.ts"></script>
+  </body>
+</html>
