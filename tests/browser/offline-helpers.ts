@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { TestRenderOptions, TestRenderResult } from '../../dev/offline';
 
-export const OUT_DIR = 'test-results/offline-out';
+// Not under test-results/: Playwright cleans that directory asynchronously at run start.
+export const OUT_DIR = 'fixtures-out/offline-out';
 
 /** Sync fixtures: flash at 5.000 s + click at 5.000 s, and a click at 5.200 s for the offset test. */
 export function ensureSyncFixtures(): { video: string; click: string; clickShifted: string } {
