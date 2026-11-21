@@ -386,11 +386,13 @@ export async function createApp(registry: ParamRegistry) {
     await refreshCacheStatus();
   });
 
-  const showProgress = (p: RenderProgress) => {
-    progressBar.value = p.framesDone / p.totalFrames;
+  const progressText = (label: string, unit: string, p: RenderProgress) => {
+    progressBar.value = p.totalFrames > 0 ? p.framesDone / p.totalFrames : 0;
     const eta = Number.isFinite(p.etaSec) ? `ETA ${fmtTime(p.etaSec)}` : 'ETA --';
-    renderStatus.textContent = `${p.framesDone} / ${p.totalFrames} frames  ${p.renderFps.toFixed(1)} fps\nelapsed ${fmtTime(p.elapsedSec)}  ${eta}`;
+    renderStatus.textContent = `${label}${p.framesDone} / ${p.totalFrames} ${unit}  ${p.renderFps.toFixed(1)} fps\nelapsed ${fmtTime(p.elapsedSec)}  ${eta}`;
   };
+  const showProgress = (p: RenderProgress) => progressText('', 'frames', p);
+  const showPoseProgress = (p: RenderProgress) => progressText('Pose pre-pass ', 'source frames', p);
 
   interface RunRenderOptions {
     target: RenderTarget;
@@ -434,6 +436,7 @@ export async function createApp(registry: ParamRegistry) {
         canvas,
         signal: controller.signal,
         onProgress: showProgress,
+        onPoseProgress: showPoseProgress,
         hashFrames: o.hashFrames,
         profile: o.profile,
         probeRandom: o.probeRandom,

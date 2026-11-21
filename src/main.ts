@@ -9,8 +9,9 @@
  * - Preview: the uploaded files played in real time through the live engine,
  *   reading the offline pre-pass features by audio time.
  *
- * window.__app is the AppShell; window.__pp exposes the controllers and the
- * test hooks used by tests/browser/app-*.spec.ts.
+ * Dev/test builds only (import.meta.env.DEV or VITE_TEST_HOOKS=1): window.__app is
+ * the AppShell and window.__pp exposes the controllers and the test hooks used by
+ * tests/browser/app-*.spec.ts. Production builds expose neither.
  */
 import { createAppRegistry } from './app/registry';
 import { createApp } from './app/app';

@@ -396,6 +396,6 @@ export async function renderProject(o: ProjectRenderOptions): Promise<ProjectRen
     timedPose?.dispose();
     await source?.dispose();
     sim?.dispose();
-    renderer?.dispose();
+    void renderer?.dispose().catch(() => {});
   }
 }
