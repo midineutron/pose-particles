@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import type { TestRenderOptions, TestRenderResult } from '../../src/app/app';
+import type { TestRenderOptions, TestRenderResult } from '../../src/app/testHooks';
 
 /** Outside test-results/, which Playwright clears at run start (outputs could vanish mid-test). */
 export const APP_OUT_DIR = 'fixtures-out/app-out';

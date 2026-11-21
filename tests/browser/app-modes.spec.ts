@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import type { TestRenderOptions } from '../../src/app/app';
+import type { TestRenderOptions } from '../../src/app/testHooks';
 import { openApp } from './app-helpers';
 
 /**
