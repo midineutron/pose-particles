@@ -6,6 +6,11 @@
  * Offset convention (same as src/offline/timing.ts): offsetMs > 0 delays the
  * video; video time = song time - offset. Before the video starts there is no
  * body; after it ends the last frame holds (or it loops).
+ *
+ * Latency: while playing, `songTime` is the position being HEARD, i.e. the
+ * element's currentTime minus the output latency. The song plays through an
+ * AudioContext (created on the first play, a user gesture) so that latency is
+ * known (outputLatency + baseLatency; Bluetooth can exceed 150 ms).
  */
 import { decodeSong, type VideoEndMode } from '../offline';
 import { hashVideo } from '../pose';
@@ -21,7 +26,11 @@ export class MediaController {
   offsetMs = 0;
   endMode: VideoEndMode = 'hold';
   private projectPromise: Promise<OfflineProject> | null = null;
-  private readonly urls: string[] = [];
+  private songUrl: string | null = null;
+  private videoUrl: string | null = null;
+  private ctx: AudioContext | null = null;
+  /** Seconds between the element's currentTime and what is heard (overridable for tests). */
+  outputLatency: () => number = () => (this.ctx ? (this.ctx.outputLatency || 0) + (this.ctx.baseLatency || 0) : 0);
   private readonly listeners = new Set<() => void>();
 
   constructor() {
@@ -43,17 +52,14 @@ export class MediaController {
     for (const fn of this.listeners) fn();
   }
 
-  private url(blob: Blob): string {
-    const u = URL.createObjectURL(blob);
-    this.urls.push(u);
-    return u;
-  }
-
   setSong(file: Blob, name = 'song'): void {
     this.pause();
     this.songFile = file;
     this.songName = name;
-    this.audio.src = this.url(file);
+    // Revoke the previous upload's URL so its Blob can be collected.
+    if (this.songUrl) URL.revokeObjectURL(this.songUrl);
+    this.songUrl = URL.createObjectURL(file);
+    this.audio.src = this.songUrl;
     this.projectPromise = null;
     this.emit();
   }
@@ -62,7 +68,9 @@ export class MediaController {
     this.pause();
     this.videoFile = file;
     this.videoName = file ? name : '';
-    if (file) this.video.src = this.url(file);
+    if (this.videoUrl) URL.revokeObjectURL(this.videoUrl);
+    this.videoUrl = file ? URL.createObjectURL(file) : null;
+    if (this.videoUrl) this.video.src = this.videoUrl;
     else this.video.removeAttribute('src');
     this.projectPromise = null;
     this.emit();
@@ -92,12 +100,29 @@ export class MediaController {
     return Number.isFinite(this.audio.duration) ? this.audio.duration : 0;
   }
 
+  /** Song position being heard: currentTime minus the output latency while playing. */
   get songTime(): number {
-    return this.audio.currentTime;
+    const t = this.audio.currentTime;
+    return this.audio.paused ? t : Math.max(0, t - this.outputLatency());
+  }
+
+  /** Route the element through an AudioContext so its output latency is known. */
+  private ensureOutput(): void {
+    if (this.ctx || typeof AudioContext === 'undefined') return;
+    try {
+      const ctx = new AudioContext({ latencyHint: 'playback' });
+      ctx.createMediaElementSource(this.audio).connect(ctx.destination);
+      this.ctx = ctx;
+    } catch {
+      /* no Web Audio: plays directly, uncompensated */
+    }
   }
 
   async play(): Promise<void> {
     if (!this.songFile) return;
+    this.ensureOutput();
+    // Not awaited: outside a user gesture resume() can stay pending (the element still plays, just silent).
+    if (this.ctx?.state === 'suspended') void this.ctx.resume().catch(() => {});
     await this.audio.play();
     this.sync(true);
     this.emit();
@@ -139,7 +164,7 @@ export class MediaController {
   /** Keep the video where the song says it should be. Call every display frame. */
   sync(force = false): void {
     if (!this.videoFile) return;
-    const vt = this.videoTimeFor(this.audio.currentTime);
+    const vt = this.videoTimeFor(this.songTime);
     const v = this.video;
     if (vt === null) {
       if (!v.paused) v.pause();

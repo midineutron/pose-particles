@@ -69,8 +69,9 @@ export class MediaPipePoseProvider implements PoseProvider {
     return r.frame;
   }
 
+  /** Terminates the worker (and with it MediaPipe's GL context, which may be dead after a GPU reset). */
   dispose(): void {
-    this.worker?.postMessage({ type: 'dispose' } satisfies ToWorker);
+    this.worker?.terminate();
     this.worker = undefined;
     const err = new Error('MediaPipePoseProvider disposed');
     for (const p of this.pending.values()) p.reject(err);

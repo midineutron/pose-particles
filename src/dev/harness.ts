@@ -6,7 +6,7 @@
  * Query params: frames, count, width, height, seed, fps, probe=random (teeth check).
  */
 import { NO_MUSICAL_TIME, ZERO_FEATURES, emptyPose, makeFrameClock, sha256Hex } from '../core';
-import { createRenderer } from './createRenderer';
+import { createRenderer } from '../particles/createRenderer';
 import { TestScene } from './testScene';
 
 export interface HarnessResult {

@@ -184,3 +184,22 @@ test('IndexedDB store persists across page loads', async ({ page }) => {
   expect(read.miss).toBe(true);
   expect(read.stats.frames).toBe(1);
 });
+
+test('a model whose SHA-256 does not match the pinned hash fails init loudly', async ({ page }) => {
+  test.skip(!image, 'CDN unreachable');
+  await page.goto('/dev/pose.html');
+  const r = await page.evaluate(async () => {
+    const pose = (await import('/src/pose/index.ts' as string)) as PoseModule;
+    const bad = new pose.MediaPipePoseProvider({ modelSha256: '0'.repeat(64) });
+    try {
+      await bad.init({ maxPeople: 1, segmentation: false });
+      return 'loaded';
+    } catch (e) {
+      return String(e);
+    } finally {
+      bad.dispose();
+    }
+  });
+  expect(r).toContain('integrity check failed');
+  expect(r).toContain(`expected ${'0'.repeat(64)}`);
+});

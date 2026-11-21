@@ -80,6 +80,9 @@ export class PostChain {
 
     this.trailTex = texture(this.trails[0].texture);
     this.bloomNode = bloom(this.trailTex, this.uBloomStrength, this.uBloomRadius, this.uBloomThreshold);
+    // BloomNode is a FRAME-update node: three would rerun it whenever its own rAF loop advances the
+    // frame id (wall clock). render() drives it explicitly, exactly once per call.
+    this.bloomNode.updateBeforeType = THREE.NodeUpdateType.NONE;
     this.blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
     this.blackTex.needsUpdate = true;
     this.bgTex = texture(this.blackTex);

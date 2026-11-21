@@ -37,6 +37,7 @@ export class AppShell {
   readonly paramsPanel: ParamsPanel;
   readonly presetPanel: PresetPanel;
   private modeValue: AppMode;
+  private modesLocked = false;
   private readonly modeListeners = new Set<(m: AppMode) => void>();
   private readonly doc: Document;
 
@@ -79,13 +80,26 @@ export class AppShell {
     return this.modeValue;
   }
 
-  setMode(mode: AppMode): void {
+  /** Refused (returns false) while modes are locked, unless it is the current mode. */
+  setMode(mode: AppMode): boolean {
+    if (this.modesLocked && mode !== this.modeValue) return false;
     this.modeValue = mode;
     for (const b of this.doc.querySelectorAll<HTMLButtonElement>('#modes button[data-mode]')) {
       b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
     }
     for (const s of this.doc.querySelectorAll<HTMLElement>('#mode-panels [data-mode]')) s.hidden = s.dataset.mode !== mode;
     for (const fn of this.modeListeners) fn(mode);
+    return true;
+  }
+
+  /** Disable mode switching (e.g. while an offline render owns the GPU). */
+  setModesLocked(locked: boolean): void {
+    this.modesLocked = locked;
+    for (const b of this.doc.querySelectorAll<HTMLButtonElement>('#modes button[data-mode]')) b.disabled = locked;
+  }
+
+  get modesAreLocked(): boolean {
+    return this.modesLocked;
   }
 
   onModeChange(fn: (m: AppMode) => void): () => void {
