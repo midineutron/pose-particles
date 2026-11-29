@@ -13,7 +13,18 @@ export interface SimInput {
   readonly pose: PoseFrame;
   readonly musical: MusicalTime;
   readonly params: ResolvedParams;
+  /**
+   * Background video image for this frame, drawn under the particles when
+   * `post.videoOpacity` > 0 (placed like the pose: same image -> world mapping).
+   * Offline: the decoded source VideoFrame the pose was taken from (null before
+   * the video starts); it must stay open until render() returns. Live: the camera
+   * <video>; preview: the playing <video>. Omitted / null = black.
+   */
+  readonly video?: VideoImage | null;
 }
+
+/** An image source the sim can upload as the video background. */
+export type VideoImage = VideoFrame | HTMLVideoElement;
 
 /** Construction-time config. Never hardcode any of these (4K and 1M particles must just work). */
 export interface SimConfig {

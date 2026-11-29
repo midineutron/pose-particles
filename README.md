@@ -54,6 +54,24 @@ Plays the Media song + video in real time through the live engine, reading the o
 analysis by playback position and the manual BPM. Use it to try presets and mappings; it is not
 frame-exact (render in Offline for that).
 
+### Video background
+
+By default the particles are drawn on black. The **Video** folder at the top of the Params tab
+mixes the source video in underneath:
+
+- **Video opacity** (0..1, default 0): 0 = particles on black, 1 = the full video behind them.
+- **Video blend**: normal (particles over the video), screen (lighter, softer), add (brightest).
+- **Video saturation** (0..1): 0 = black-and-white video.
+
+All three are ordinary params, so presets save them and mappings can drive them from audio or
+MIDI. The video is the same image the pose comes from, placed exactly where the particles put the
+body (same contain / cover **Fit**, letterboxed when the aspect differs, not mirrored): the camera
+in Live, the playing video in Preview, and in Offline the decoded source frame for each output
+frame (A/V offset, hold and loop included; black before the video starts). It is composited under
+the finished particle image, so it does not smear into the trails, bloom or exposure. Offline
+renders stay deterministic at any opacity; at opacity 0 the frames are identical to a render
+without the layer.
+
 ### Keys
 
 | Key | Action |
@@ -62,6 +80,8 @@ frame-exact (render in Offline for that).
 | H | Hide / show all controls |
 | Space | Offline / Preview: play / pause. Live: downbeat (bar phase 0 on the next frame) |
 | B | Live: downbeat |
+| [ / ] | Live: video opacity down / up by 0.1 |
+| V | Live: video opacity 0 <-> last value (black background on / off) |
 
 ### Known limitations
 
@@ -120,6 +140,7 @@ access for the MediaPipe CDN and download a public MediaPipe sample photo to bui
 | `app-build.spec.ts` | AudioWorklet and pose worker load from the production bundle (`PW_PREVIEW=1`) |
 | `app-perf.spec.ts` | Criterion 5 measurement (`PERF=1`) |
 | `app-memory.spec.ts` | Criterion 4 through the app pipeline (`APP_MEMORY=1`): 6-min 1080p60, 1M, synthetic poses behind the real cache, heap growth + render speed per minute |
+| `video-layer.spec.ts` | Video background: opacity 0 leaves hashes unchanged, 0.5 deterministic, opacity 1 shows the source frame for each output frame placed where the sim places the image (16:9 and letterboxed 9:16), A/V offset black, preview `<video>`, live fake camera + [ ] V keys. Self-contained (ffmpeg test pattern, synthetic poses, no network) |
 | `particles-orientation.spec.ts` | Builtin presets look the same at 1920x1080 and 1080x1920 (no portrait overexposure) |
 
 ```sh
