@@ -1,6 +1,7 @@
 import type { ParamDef, ParamRegistry, ResolvedParams } from '../core';
 
 const G = 'Particles';
+const GE = 'Emitter';
 
 /**
  * Every tunable the particle sim reads. Values are authored at
@@ -23,11 +24,20 @@ export const PARTICLE_PARAMS: readonly ParamDef[] = [
   { id: 'particles.capsuleRadius', label: 'Capsule radius (no mask)', min: 0, max: 0.3, default: 0.04, group: G },
   { id: 'particles.fit', label: 'Fit', min: 0, max: 1, default: 0, group: G, kind: 'enum', options: ['contain', 'cover'] },
   // Audio displacement. Each gain multiplies the matching feature (0..1).
-  { id: 'particles.audioLow', label: 'Low: radial push', min: 0, max: 0.5, default: 0.06, group: G },
+  // Low: body breathes radially from each bone axis (offset x (1 + gain * low)); emitters stream faster.
+  { id: 'particles.audioLow', label: 'Low: radial breathing', min: 0, max: 2, default: 0.4, group: G },
   { id: 'particles.audioMid', label: 'Mid: noise boost', min: 0, max: 10, default: 2, group: G },
   { id: 'particles.audioHigh', label: 'High: jitter', min: 0, max: 0.1, default: 0.006, group: G },
+  // Onset: outward kick proportional to distance from the bone axis (this value at 0.1 units out); emitters burst.
   { id: 'particles.audioOnset', label: 'Onset: kick', min: 0, max: 100, default: 15, group: G },
   { id: 'particles.audioLoudGlow', label: 'Loudness: glow', min: 0, max: 4, default: 0.6, group: G },
+  // Emitter mode: particles born on the skeleton stream outward and fade (see kernels.ts).
+  { id: 'particles.emission', label: 'Emission (0 fill, 1 emit)', min: 0, max: 1, default: 0, group: GE },
+  { id: 'particles.emitSpeed', label: 'Emit speed', min: 0, max: 2, default: 0.35, group: GE },
+  { id: 'particles.emitLife', label: 'Emit lifetime (s)', min: 0.1, max: 5, default: 1.2, group: GE },
+  { id: 'particles.emitCore', label: 'Emit core radius', min: 0, max: 0.1, default: 0.012, group: GE },
+  { id: 'particles.emitReach', label: 'Emit reach (1 = body edge)', min: 0.25, max: 4, default: 1, group: GE },
+  { id: 'particles.emitJoints', label: 'Emit from joints', min: 0, max: 1, default: 0.25, group: GE },
   // Joint-velocity ejection.
   { id: 'particles.ejectThreshold', label: 'Eject speed threshold', min: 0, max: 10, default: 1.2, group: G },
   { id: 'particles.ejectRate', label: 'Eject rate', min: 0, max: 20, default: 2, group: G },
