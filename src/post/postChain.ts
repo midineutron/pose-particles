@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { exp, float, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
+import { dot, exp, float, max, mix, select, texture, uniform, uv, vec2, vec3, vec4 } from 'three/tsl';
 import { bloom } from 'three/examples/jsm/tsl/display/BloomNode.js';
-import type { FramePixels, ResolvedParams } from '../core';
+import type { FramePixels, ResolvedParams, VideoImage } from '../core';
 import { readPostParam, trailDecay } from './params';
 
 /**
@@ -12,18 +12,26 @@ import { readPostParam, trailDecay } from './params';
 export const BLOOM_BASE_HEIGHT = 540;
 
 /**
- * Hook for the Should-priority video layer (later task). The compositor draws
- * `texture` under the particles at `opacity`; nothing implements it yet.
+ * Where the video image sits in the output, as the fraction of output width /
+ * height it spans, centred (the sim's image -> world placement: contain /
+ * cover letterboxing). Outside it the background is black.
  */
-export interface BackgroundLayer {
-  readonly texture: THREE.Texture;
-  readonly opacity: number;
+export interface VideoPlacement {
+  readonly scaleX: number;
+  readonly scaleY: number;
 }
 
 /**
  * Post chain: particles (HDR, cleared each frame) -> feedback trails
  * (ping-pong half-float targets) -> bloom -> exposure / soft-clip ->
- * sRGB RGBA8 output target -> blit to canvas.
+ * video background composite -> sRGB RGBA8 output target -> blit to canvas.
+ *
+ * Video layer: composited under the finished (tone-mapped) particle image,
+ * never fed into the trail feedback or bloom, so the video does not smear or
+ * glow and keeps its own colours (exposure does not touch it). Blend
+ * (post.videoBlend): normal = particles over the video with their brightest
+ * channel as coverage; screen; add. All are `particles + video * weight`, so
+ * opacity 0 leaves the particle image bit-identical to having no layer.
  *
  * Every pass is a fixed full-screen draw with uniforms derived from params
  * and the fixed step, so the chain is deterministic. All spatial quantities
@@ -42,6 +50,11 @@ export class PostChain {
   private readonly bloomNode: ReturnType<typeof bloom>;
   private readonly bgTex: THREE.TextureNode;
   private readonly blackTex: THREE.DataTexture;
+  private videoTex: THREE.VideoFrameTexture | null = null;
+  /** Set by setVideo(), consumed (uploaded) by the next render(); undefined = keep the current background. */
+  private pendingVideo: VideoImage | null | undefined = undefined;
+  private videoW = 0;
+  private videoH = 0;
   private flip = 0;
   private bloomReady = false;
   private width: number;
@@ -54,6 +67,9 @@ export class PostChain {
   private readonly uBloomRadius = uniform(0.4);
   private readonly uBloomThreshold = uniform(0.25);
   private readonly uBgOpacity = uniform(0);
+  private readonly uBgBlend = uniform(0);
+  private readonly uBgSaturation = uniform(1);
+  private readonly uBgScale = uniform(new THREE.Vector2(1, 1));
 
   constructor(private readonly renderer: THREE.WebGPURenderer, width: number, height: number) {
     this.width = width;
@@ -84,11 +100,22 @@ export class PostChain {
     // frame id (wall clock). render() drives it explicitly, exactly once per call.
     this.bloomNode.updateBeforeType = THREE.NodeUpdateType.NONE;
     this.blackTex = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
+    // Same colour space as the video textures that replace it (the decode is fixed when the shader is built).
+    this.blackTex.colorSpace = THREE.SRGBColorSpace;
     this.blackTex.needsUpdate = true;
-    this.bgTex = texture(this.blackTex);
-    const hdrColor = this.bgTex.rgb.mul(this.uBgOpacity).add(this.trailTex.rgb).add(this.bloomNode.rgb);
+    const hdrColor = this.trailTex.rgb.add(this.bloomNode.rgb);
     // Soft clip: linear near black, asymptotic to 1. Deterministic and monotonic.
-    this.compositeMat.colorNode = vec4(vec3(1).sub(exp(hdrColor.mul(this.uExposure).negate())), 1);
+    const ldr = vec3(1).sub(exp(hdrColor.mul(this.uExposure).negate()));
+    // Output uv (y up here) -> image uv (top-left origin; the image spans uBgScale of the output, centred).
+    const buv = uv().sub(0.5).div(this.uBgScale).mul(vec2(1, -1)).add(0.5);
+    this.bgTex = texture(this.blackTex, buv);
+    const inImage = buv.x.greaterThanEqual(0).and(buv.x.lessThanEqual(1)).and(buv.y.greaterThanEqual(0)).and(buv.y.lessThanEqual(1));
+    const rgb = this.bgTex.rgb;
+    const sat = mix(vec3(dot(rgb, vec3(0.2126, 0.7152, 0.0722))), rgb, this.uBgSaturation);
+    const video = sat.mul(this.uBgOpacity).mul(inImage.select(float(1), float(0)));
+    const coverage = max(ldr.r, max(ldr.g, ldr.b));
+    const weight = select(this.uBgBlend.lessThan(0.5), vec3(float(1).sub(coverage)), select(this.uBgBlend.lessThan(1.5), vec3(1).sub(ldr), vec3(1)));
+    this.compositeMat.colorNode = vec4(ldr.add(video.mul(weight)), 1);
 
     this.blitMat.colorNode = texture(this.output.texture, vec2(uv().x, uv().y));
     this.syncBloomScale();
@@ -104,17 +131,24 @@ export class PostChain {
     this.uBloomStrength.value = readPostParam(params, 'post.bloomStrength');
     this.uBloomRadius.value = readPostParam(params, 'post.bloomRadius');
     this.uBloomThreshold.value = readPostParam(params, 'post.bloomThreshold');
+    this.uBgOpacity.value = Math.min(1, Math.max(0, readPostParam(params, 'post.videoOpacity')));
+    this.uBgBlend.value = Math.round(readPostParam(params, 'post.videoBlend'));
+    this.uBgSaturation.value = readPostParam(params, 'post.videoSaturation');
   }
 
-  /** Hook for the video layer (not implemented in v1 core; see BackgroundLayer). */
-  setBackground(layer: BackgroundLayer | null): void {
-    this.bgTex.value = layer ? layer.texture : this.blackTex;
-    this.uBgOpacity.value = layer ? layer.opacity : 0;
+  /**
+   * Video background image for the next render(), or null for black. Uploaded
+   * in render() (so a VideoFrame must stay open until then); skipped at opacity 0.
+   */
+  setVideo(image: VideoImage | null, placement: VideoPlacement): void {
+    this.pendingVideo = image;
+    this.uBgScale.value.set(placement.scaleX, placement.scaleY);
   }
 
   /** Run trails, bloom and composite; then show the result on the canvas. */
   render(): void {
     const r = this.renderer;
+    this.syncVideo();
     const k = this.flip as 0 | 1;
     this.flip ^= 1;
     this.syncBloomScale();
@@ -161,6 +195,40 @@ export class PostChain {
     for (const m of [...this.trailMats, this.compositeMat, this.blitMat]) m.dispose();
     this.bloomNode.dispose();
     this.blackTex.dispose();
+    this.videoTex?.dispose();
+    this.videoTex = null;
+    this.pendingVideo = undefined;
+  }
+
+  /**
+   * Upload the pending video image (one copy per setVideo), or fall back to black.
+   * The image is dropped right after: a VideoFrame may be closed once render() returns.
+   */
+  private syncVideo(): void {
+    const pending = this.pendingVideo;
+    this.pendingVideo = undefined;
+    if (this.uBgOpacity.value <= 0) {
+      this.bgTex.value = this.blackTex;
+      return;
+    }
+    if (pending === undefined) return;
+    const [w, h] = pending ? videoImageSize(pending) : [0, 0];
+    if (!pending || w === 0 || h === 0) {
+      this.bgTex.value = this.blackTex;
+      return;
+    }
+    let t = this.videoTex;
+    if (!t || this.videoW !== w || this.videoH !== h) {
+      // A new size needs a new GPU texture; three allocates one per Texture object.
+      t?.dispose();
+      t = new THREE.VideoFrameTexture();
+      t.colorSpace = THREE.SRGBColorSpace;
+      this.videoTex = t;
+      this.videoW = w;
+      this.videoH = h;
+    }
+    t.setFrame(pending);
+    this.bgTex.value = t;
   }
 
   private syncBloomScale(): void {
@@ -169,4 +237,10 @@ export class PostChain {
     const h = db.y > 0 ? db.y : this.height;
     this.bloomNode.setResolutionScale(Math.min(1, BLOOM_BASE_HEIGHT / h));
   }
+}
+
+/** Display size of a video image; [0, 0] while a <video> has no current frame. */
+export function videoImageSize(img: VideoImage): [number, number] {
+  if ('videoWidth' in img) return img.readyState >= 2 ? [img.videoWidth, img.videoHeight] : [0, 0];
+  return [img.displayWidth, img.displayHeight];
 }

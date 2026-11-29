@@ -1,8 +1,16 @@
 import type { ParamDef, ParamRegistry, ResolvedParams } from '../core';
 
 const G = 'Post';
+const V = 'Video';
+
+/** post.videoBlend values. */
+export const VIDEO_BLEND_MODES = ['normal', 'screen', 'add'] as const;
 
 export const POST_PARAMS: readonly ParamDef[] = [
+  // Video background (see PostChain): 0 = particles on black.
+  { id: 'post.videoOpacity', label: 'Video opacity', min: 0, max: 1, default: 0, group: V },
+  { id: 'post.videoBlend', label: 'Video blend', min: 0, max: 2, default: 0, group: V, kind: 'enum', options: VIDEO_BLEND_MODES },
+  { id: 'post.videoSaturation', label: 'Video saturation', min: 0, max: 1, default: 1, group: V },
   { id: 'post.bloomStrength', label: 'Bloom strength', min: 0, max: 3, default: 0.5, group: G },
   { id: 'post.bloomRadius', label: 'Bloom radius', min: 0, max: 1, default: 0.4, group: G },
   { id: 'post.bloomThreshold', label: 'Bloom threshold', min: 0, max: 2, default: 0.5, group: G },

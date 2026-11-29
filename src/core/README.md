@@ -32,7 +32,7 @@ it renders the harness twice and compares per-frame SHA-256 hashes.
 | `pose.ts` | `PoseFrame`: flat `Float32Array` of [x, y, z, visibility] per landmark, `personCount` people (v1: 0 or 1), `PoseMask` (Uint8 0..255), `sourceTimestampUs`. `PoseProvider` (init / detect / dispose). BlazePose indices (`PoseLandmark`) and `POSE_BONES` (bone id = index). |
 | `params.ts` | `ParamDef` (id, label, min, max, default, group, kind), `ParamRegistry`, `ResolvedParams`. `REFERENCE_PARTICLE_COUNT`: presets are authored at this density; the sim rescales. |
 | `preset.ts` | `Preset` JSON (version, name, seed, params, mappings), `Mapping` (source -> target param, in/out range, curve, mode), `validatePreset`, `migratePreset` stub. |
-| `sim.ts` | `SimInput`, `SimConfig` ({count, width, height, seed}), `RenderContext`, `ParticleSim` (init, step, render, resize, readPixels, dispose), `FramePixels`. |
+| `sim.ts` | `SimInput` (optional `video` background image), `VideoImage`, `SimConfig` ({count, width, height, seed}), `RenderContext`, `ParticleSim` (init, step, render, resize, readPixels, dispose), `FramePixels`. |
 | `sink.ts` | `FrameSink` (begin, writeFrame with backpressure, end, abort): offline encoder vs screen. |
 | `rng.ts` | `Rng` (mulberry32: nextU32, next, range, int, fork, state) and `deriveSeed`. |
 | `hash.ts` | `sha256Hex` for frame hashing and cache keys. |

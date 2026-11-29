@@ -152,7 +152,14 @@ export async function createApp(registry: ParamRegistry) {
   /** Name of the last attached MIDI input (ports can return under a new id). */
   let midiName: string | null = null;
   const liveStatus = { camera: 'off', audio: 'off', midi: 'off', started: false, error: '' };
-  const liveInputs: RealtimeInputs = { features: audioIn.features, musical: midi, pose: () => tracker.pose() };
+  const liveInputs: RealtimeInputs = {
+    features: audioIn.features,
+    musical: midi,
+    pose: () => tracker.pose(),
+    // The camera <video> the pose tracker reads (same orientation; not mirrored). It holds its last
+    // frame while the camera is muted / lost; once the stream is released it has no frame (black).
+    video: () => (camera.status === 'off' ? null : camera.video),
+  };
 
   const cameraSel = $<HTMLSelectElement>('live-camera');
   const audioSel = $<HTMLSelectElement>('live-audio');
@@ -232,6 +239,7 @@ export async function createApp(registry: ParamRegistry) {
     const c = loadDeviceChoices();
     const outSize = liveOutput();
     // Engine first (does not need devices), then inputs as they come up.
+    if (shell.mode === 'live') hint.textContent = '';
     if (shell.mode === 'live') await engine.start(engineConfig('live', outSize), liveInputs);
     void tracker.init();
     await camera.start(c.camera).catch((e: unknown) => (liveStatus.camera = `error: ${String(e)}`));
@@ -295,6 +303,8 @@ export async function createApp(registry: ParamRegistry) {
       },
     },
     pose: () => (media.videoTimeFor(media.songTime) === null ? EMPTY_POSE : tracker.pose()),
+    // The playing <video> the pose comes from; black before it starts (A/V offset), like offline.
+    video: () => (media.videoFile && media.videoTimeFor(media.songTime) !== null ? media.video : null),
   };
   const preparePreview = async () => {
     const project = await media.project();
@@ -519,10 +529,28 @@ export async function createApp(registry: ParamRegistry) {
   shell.onModeChange((m) => void applyMode(m).catch((e: unknown) => (hint.textContent = `error: ${String(e)}`)));
 
   // ---------- Keys ----------
+  // Live video background: [ / ] step post.videoOpacity by 0.1, V toggles 0 <-> the last non-zero value.
+  let lastVideoOpacity = 1;
+  const videoOpacityKey = (key: '[' | ']' | 'v') => {
+    const params = shell.store.preset.params;
+    const cur = params['post.videoOpacity'] ?? registry.defaults()['post.videoOpacity'] ?? 0;
+    let next: number;
+    if (key === 'v') next = cur > 0 ? 0 : lastVideoOpacity;
+    else next = Math.round((cur + (key === ']' ? 0.1 : -0.1)) * 10) / 10;
+    next = registry.clamp('post.videoOpacity', next);
+    if (cur > 0) lastVideoOpacity = cur;
+    if (next > 0) lastVideoOpacity = next;
+    params['post.videoOpacity'] = next;
+    shell.store.emit('params');
+    shell.paramsPanel.refresh();
+  };
   document.addEventListener('keydown', (e) => {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
     if (shell.mode === 'live' && (e.key === ' ' || e.key === 'b' || e.key === 'B')) {
       midi.resetDownbeat();
+      e.preventDefault();
+    } else if (shell.mode === 'live' && (e.key === '[' || e.key === ']' || e.key === 'v' || e.key === 'V')) {
+      videoOpacityKey(e.key.toLowerCase() as '[' | ']' | 'v');
       e.preventDefault();
     } else if (shell.mode !== 'live' && e.key === ' ') {
       void media.toggle();

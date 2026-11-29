@@ -3,6 +3,9 @@
  * frame index. Per frame:
  *   source frame (VFR, offset applied) -> pose -> features.at -> musical.at
  *   -> sim.step -> sim.render -> sink.writeFrame (encoder backpressure).
+ * The source frame is also the sim's video background (SimInput.video): it is
+ * borrowed from the VideoFrameSource and stays open until the next frameAt(),
+ * i.e. through step + render (where it is uploaded); null before the video starts.
  * The song sets the length: frameCountForSamples(sampleCount, fps, sampleRate).
  * Wall clock is read only for progress / ETA reporting, never fed to the sim.
  */
@@ -95,8 +98,10 @@ export async function renderOffline(o: OfflineRenderOptions): Promise<RenderResu
       if (signal?.aborted) throw abortError(signal);
       const clock = makeFrameClock(f, fps);
 
+      let video: VideoFrame | null = null;
       if (o.video) {
         const sf = await o.video.frameAt(sourceTimeUs(f, fps, o.avOffsetUs));
+        video = sf?.frame ?? null;
         if (!sf) {
           pose = emptyPose();
           poseSerial = -1;
@@ -114,7 +119,7 @@ export async function renderOffline(o: OfflineRenderOptions): Promise<RenderResu
       }
 
       const params = typeof o.params === 'function' ? o.params(clock) : o.params;
-      sim.step({ clock, features: o.features.at(clock), pose, musical: o.musical.at(clock), params });
+      sim.step({ clock, features: o.features.at(clock), pose, musical: o.musical.at(clock), params, video });
       sim.render();
       o.onFrame?.(f, pose);
       await sink.writeFrame({ frameIndex: f, timestampUs: frameToTimestampUs(f, fps), canvas });

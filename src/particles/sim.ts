@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { texture } from 'three/tsl';
-import { Rng, deriveSeed, type FramePixels, type ParticleSim, type RenderContext, type ResolvedParams, type SimConfig, type SimInput } from '../core';
-import { PostChain } from '../post';
+import { Rng, deriveSeed, type FramePixels, type ParticleSim, type RenderContext, type ResolvedParams, type SimConfig, type SimInput, type VideoImage } from '../core';
+import { PostChain, videoImageSize } from '../post';
 import { densityScales } from './density';
 import { buildCandidates, MAX_CANDIDATES } from './homes';
 import { buildKernels, createBoneUniforms, createUniforms, type Kernels } from './kernels';
@@ -91,6 +91,7 @@ export class PoseParticleSim implements ParticleSim {
     const outAspect = this.width / this.height;
     const { sx, sy } = imageToWorldScale(this.srcAspect || outAspect, outAspect, p('particles.fit'));
     u.imgScale.value.set(sx, sy);
+    this.setVideo(input.video ?? null, outAspect, p('particles.fit'));
     const isNew = this.tracker.update(pose, sx, sy);
     // Placed image height / output height. Spatial params are authored for an image spanning the output
     // height (k = 1, e.g. 16:9 in 16:9); a letterboxed image (16:9 contained in 9:16, k = 0.32) scales them
@@ -165,7 +166,7 @@ export class PoseParticleSim implements ParticleSim {
     return this.post.readPixels();
   }
 
-  /** The post chain, e.g. for the later video background layer (PostChain.setBackground). */
+  /** The post chain (trails, bloom, video background). */
   get postChain(): PostChain {
     return this.post;
   }
@@ -178,6 +179,18 @@ export class PoseParticleSim implements ParticleSim {
     this.maskTexture?.dispose();
     this.post.dispose();
     this.initialized = false;
+  }
+
+  /**
+   * Video background, placed with the same image -> world mapping as the pose
+   * (imageToWorldScale with the video's own aspect, which is the pose source's),
+   * so a pixel of the source frame sits exactly under the particles for it. No
+   * mirroring: pose and video are both in source image orientation.
+   */
+  private setVideo(video: VideoImage | null, outAspect: number, fit: number): void {
+    const [w, h] = video ? videoImageSize(video) : [0, 0];
+    const { sx, sy } = imageToWorldScale(w > 0 && h > 0 ? w / h : outAspect, outAspect, fit);
+    this.post.setVideo(video, { scaleX: sx / (2 * outAspect), scaleY: sy / 2 });
   }
 
   private uploadBones(): void {

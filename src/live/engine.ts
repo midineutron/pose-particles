@@ -22,6 +22,7 @@ import {
   type MusicalTimeSource,
   type PoseFrame,
   type ResolvedParams,
+  type VideoImage,
 } from '../core';
 import { createRenderer } from '../particles/createRenderer';
 import type { MappingInputs } from '../mapping';
@@ -34,6 +35,8 @@ export interface RealtimeInputs {
   readonly musical: MusicalTimeSource;
   /** Latest (smoothed) pose; held when the source stalls. */
   pose(): PoseFrame;
+  /** Video background for this tick (camera / preview <video>), or null for black. Optional. */
+  video?(): VideoImage | null;
 }
 
 export interface EngineConfig {
@@ -224,9 +227,10 @@ export class RealtimeEngine {
     const features = inputs ? inputs.features.at(clock) : ZERO;
     const musical = inputs ? inputs.musical.at(clock) : NONE;
     const pose = inputs ? inputs.pose() : EMPTY;
+    const video = inputs?.video?.() ?? null;
     const params = this.opts.resolve({ features, musical });
     try {
-      sim.step({ clock, features, musical, pose, params });
+      sim.step({ clock, features, musical, pose, params, video });
       sim.render();
     } catch (e) {
       // A lost device can throw here before device.lost resolves; recovery follows.

@@ -1,12 +1,15 @@
 /**
  * Param controls generated from the ParamRegistry, one folder per ParamDef.group
- * (registration order). Preset params unknown to the registry are shown in an
+ * (registration order, except PINNED_GROUPS, which come first). Preset params unknown to the registry are shown in an
  * "Unregistered" folder so they stay visible and editable.
  */
 import type { ContainerApi } from '@tweakpane/core';
 import type { FolderApi } from 'tweakpane';
 import type { ParamDef, ParamRegistry } from '../core';
 import type { UiStore } from './store';
+
+/** Groups shown at the top of the Params tab (quick controls), in this order. */
+export const PINNED_GROUPS: readonly string[] = ['Video'];
 
 export function enumOptions(d: ParamDef): Record<string, number> {
   if (d.kind === 'bool') return { off: 0, on: 1 };
@@ -40,7 +43,10 @@ export class ParamsPanel {
       g.push(d);
       groups.set(d.group, g);
     }
-    for (const [group, defs] of groups) {
+    const pinned = PINNED_GROUPS.filter((g) => groups.has(g));
+    const ordered = [...pinned, ...[...groups.keys()].filter((g) => !pinned.includes(g))];
+    for (const group of ordered) {
+      const defs = groups.get(group)!;
       const folder = this.root.addFolder({ title: group, expanded: true });
       this.folders.push(folder);
       for (const d of defs) {
@@ -58,6 +64,12 @@ export class ParamsPanel {
       this.folders.push(folder);
       for (const id of unknown) folder.addBinding(this.values, id, { label: id }).on('change', (ev) => this.set(id, ev.value as number));
     }
+  }
+
+  /** Show the store's current values (after a change made outside the panel, e.g. a shortcut key). */
+  refresh(): void {
+    Object.assign(this.values, this.registry.defaults(), this.store.preset.params);
+    for (const f of this.folders) f.refresh();
   }
 
   private set(id: string, v: number): void {
