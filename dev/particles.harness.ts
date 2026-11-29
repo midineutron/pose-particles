@@ -5,13 +5,16 @@
  * Query: mode=hash|lum|perf, frames, count, width, height, seed, fps,
  * start (first body frame), warmup (perf), probe=random (teeth check: jitters
  * the inputs with Math.random, which must break hash equality), preset=<builtin
- * name> (params resolved per frame through the real mapping engine at 120 BPM).
+ * name> (params resolved per frame through the real mapping engine at 120 BPM),
+ * motion (synthetic pose motion, default 1), f.<feature>=value (hold a
+ * FeatureFrame field constant), profile=1 (bone profile of the last frame,
+ * 16:9 output only).
  */
-import { ZERO_FEATURES, NO_MUSICAL_TIME, makeFrameClock, sha256Hex } from '../src/core';
+import { LANDMARK_STRIDE, POSE_BONES, ZERO_FEATURES, NO_MUSICAL_TIME, makeFrameClock, sha256Hex, type FeatureFrame, type PoseFrame } from '../src/core';
 import { createAppRegistry } from '../src/app/registry';
 import { createRenderer } from '../src/particles/createRenderer';
 import { BUILTIN_PRESETS, resolveParams } from '../src/mapping';
-import { PoseParticleSim, SyntheticPose } from '../src/particles';
+import { PoseParticleSim, SyntheticPose, syntheticBoneRadius } from '../src/particles';
 import { OfflineMusicalTimeSource } from '../src/time';
 import { fakeFeatures } from './particles.shared';
 
@@ -31,7 +34,30 @@ export interface ParticlesHarnessResult {
   frameMs?: number[];
   /** perf mode: pipelined throughput, total ms / frames without per-frame sync. */
   pipelinedMs?: number;
+  /** profile=1: luma of the last frame around the limb bones, see boneProfile(). */
+  profile?: BoneProfile;
 }
+
+/**
+ * Mean luma (0..255) of the last frame around the limb bones (upper arms,
+ * forearms, thighs, shins; middle 60% of each bone), binned by the pixel's
+ * distance from the bone axis over the bone's capsule radius r. `bins[i]`
+ * covers [i, i + 1) * PROFILE_BIN of r; bins past 1 are outside the
+ * silhouette. Only pixels whose nearest bone is that limb bone count, and
+ * the outside bins exclude pixels inside the mask (other body parts).
+ */
+export interface BoneProfile {
+  readonly binWidth: number;
+  readonly bins: number[];
+  readonly counts: number[];
+  /** Mean luma of every pixel outside the mask (dilated by 2 px). */
+  readonly outsideMask: number;
+  /** Pixel rows run bottom-up (detected: the orientation with more light inside the mask). */
+  readonly bottomUp: boolean;
+}
+const PROFILE_BIN = 0.2;
+const PROFILE_BINS = 15;
+const PROFILE_BONES = [4, 5, 10, 11, 16, 17, 21, 22];
 
 declare global {
   interface Window {
@@ -66,6 +92,65 @@ function lumaStats(px: Uint8Array): { mean: number; clipped: number; litP99: num
   return { mean: s / (px.length / 4), clipped: c / (px.length / 4), litP99 };
 }
 
+function boneProfile(px: Uint8Array, width: number, height: number, pose: PoseFrame): BoneProfile {
+  const aspect = pose.sourceWidth / pose.sourceHeight;
+  if (Math.abs(width / height - aspect) > 1e-3) throw new Error('profile needs output aspect = source aspect');
+  const lm = pose.landmarks;
+  const mask = pose.mask!;
+  // Body units: x = (u - 0.5) * aspect, y = v (image-height units, as SyntheticPose.joints).
+  const jx = (j: number) => (lm[j * LANDMARK_STRIDE]! - 0.5) * aspect;
+  const jy = (j: number) => lm[j * LANDMARK_STRIDE + 1]!;
+  const inMask = (u: number, v: number) => {
+    const mx = Math.min(mask.width - 1, Math.max(0, Math.floor(u * mask.width)));
+    const my = Math.min(mask.height - 1, Math.max(0, Math.floor(v * mask.height)));
+    return mask.data[my * mask.width + mx]! >= 128;
+  };
+  // FramePixels row order is implementation-defined: pick the one that puts the light on the body.
+  const lumaAt = (x: number, y: number) => {
+    const i = (y * width + x) * 4;
+    return 0.2126 * px[i]! + 0.7152 * px[i + 1]! + 0.0722 * px[i + 2]!;
+  };
+  let topDown = 0, bottomUp = 0;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!inMask((x + 0.5) / width, (y + 0.5) / height)) continue;
+      topDown += lumaAt(x, y);
+      bottomUp += lumaAt(x, height - 1 - y);
+    }
+  }
+  const flip = bottomUp > topDown;
+  const sum = new Array<number>(PROFILE_BINS).fill(0);
+  const cnt = new Array<number>(PROFILE_BINS).fill(0);
+  let outSum = 0;
+  let outCnt = 0;
+  const dil = 2 / height;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const luma = lumaAt(x, flip ? height - 1 - y : y);
+      const u = (x + 0.5) / width, v = (y + 0.5) / height;
+      const inside = inMask(u, v);
+      if (!inside && !inMask(u + dil, v) && !inMask(u - dil, v) && !inMask(u, v + dil) && !inMask(u, v - dil)) {
+        outSum += luma;
+        outCnt++;
+      }
+      const bx = (u - 0.5) * aspect, by = v;
+      let best = Infinity, bestBone = -1, bestT = 0;
+      POSE_BONES.forEach(([a, b], k) => {
+        const ax = jx(a), ay = jy(a), dx = jx(b) - ax, dy = jy(b) - ay;
+        const t = Math.min(1, Math.max(0, ((bx - ax) * dx + (by - ay) * dy) / (dx * dx + dy * dy || 1)));
+        const d = Math.hypot(bx - ax - dx * t, by - ay - dy * t) / syntheticBoneRadius(k);
+        if (d < best) [best, bestBone, bestT] = [d, k, t];
+      });
+      if (!PROFILE_BONES.includes(bestBone) || bestT < 0.2 || bestT > 0.8) continue;
+      const bin = Math.floor(best / PROFILE_BIN);
+      if (bin >= PROFILE_BINS || (best > 1 && inside)) continue;
+      sum[bin]! += luma;
+      cnt[bin]!++;
+    }
+  }
+  return { binWidth: PROFILE_BIN, bins: sum.map((s, i) => (cnt[i] ? s / cnt[i]! : 0)), counts: cnt, outsideMask: outCnt ? outSum / outCnt : 0, bottomUp: flip };
+}
+
 async function run(): Promise<ParticlesHarnessResult> {
   const mode = q.get('mode') ?? 'hash';
   const frames = num('frames', 30);
@@ -83,7 +168,10 @@ async function run(): Promise<ParticlesHarnessResult> {
   const preset = q.has('preset') ? BUILTIN_PRESETS.find((p) => p.name === q.get('preset')) : undefined;
   if (q.has('preset') && !preset) throw new Error(`unknown preset ${q.get('preset')}`);
   await sim.init({ renderer }, { count: num('count', 20_000), width, height, seed: preset?.seed ?? num('seed', 1) });
-  const gen = new SyntheticPose({ fps, startFrame: num('start', 0) });
+  const gen = new SyntheticPose({ fps, startFrame: num('start', 0), motion: num('motion', 1) });
+  // f.<feature>=value holds a FeatureFrame field constant, e.g. f.low=1&f.onset=1
+  const featureOverrides: Partial<Record<keyof FeatureFrame, number>> = {};
+  for (const [k, v] of q) if (k.startsWith('f.')) featureOverrides[k.slice(2) as keyof FeatureFrame] = Number(v);
   // p.<param id>=value overrides, e.g. p.post.bloomStrength=0
   const params: Record<string, number> = {};
   for (const [k, v] of q) if (k.startsWith('p.')) params[k.slice(2)] = Number(v);
@@ -93,6 +181,7 @@ async function run(): Promise<ParticlesHarnessResult> {
   const input = (f: number) => {
     const clock = makeFrameClock(f, fps);
     let features = mode === 'lum' && !preset ? { ...ZERO_FEATURES, mid: 0.5 } : fakeFeatures(f, fps);
+    features = { ...features, ...featureOverrides };
     if (probe) features = { ...features, low: features.low + Math.random() * 1e-3 };
     if (preset && registry) {
       const musical = musicalSource.at(clock);
@@ -151,6 +240,7 @@ async function run(): Promise<ParticlesHarnessResult> {
       result.luma.push(st.mean);
       result.clipped.push(st.clipped);
       result.litP99.push(st.litP99);
+      if (f === frames - 1 && q.get('profile') === '1') result.profile = boneProfile(px.data, width, height, gen.at(f));
     }
   }
   if (q.get('keep') !== '1') {

@@ -21,7 +21,7 @@ type V2 = readonly [number, number];
 const TAU = Math.PI * 2;
 
 /** Capsule radii in body-height units, per POSE_BONES index range. */
-function boneRadius(b: number): number {
+export function syntheticBoneRadius(b: number): number {
   if (b < 4) return 0.05; // torso edges
   if (b === 4 || b === 10) return 0.032; // upper arms
   if (b === 5 || b === 11) return 0.026; // forearms
@@ -148,7 +148,7 @@ export class SyntheticPose {
         }
       }
     };
-    POSE_BONES.forEach(([a, b], i) => capsule(joints[a]!, joints[b]!, boneRadius(i)));
+    POSE_BONES.forEach(([a, b], i) => capsule(joints[a]!, joints[b]!, syntheticBoneRadius(i)));
     const mid = (a: V2, b: V2): V2 => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     capsule(mid(joints[L.leftShoulder]!, joints[L.rightShoulder]!), mid(joints[L.leftHip]!, joints[L.rightHip]!), 0.085);
     capsule(joints[L.nose]!, joints[L.nose]!, 0.07);
