@@ -49,6 +49,8 @@ export interface PoseTrackerStats {
   error: string | null;
   /** Provider rebuilds (consecutive errors or restart()). */
   restarts: number;
+  /** performance.now() when the current model load started, or null once loaded or failed. */
+  loadingSince: number | null;
 }
 
 /** A PoseProvider that may report its own inference time (MediaPipePoseProvider does). */
@@ -62,7 +64,7 @@ export interface LivePoseTrackerOptions {
 }
 
 export class LivePoseTracker {
-  readonly stats: PoseTrackerStats = { detections: 0, inferenceMs: 0, rate: 0, error: null, restarts: 0 };
+  readonly stats: PoseTrackerStats = { detections: 0, inferenceMs: 0, rate: 0, error: null, restarts: 0, loadingSince: null };
   private provider: TrackerPoseProvider | null = null;
   private ready: Promise<void> | null = null;
   private readonly smoother: PoseSmoother;
@@ -92,8 +94,15 @@ export class LivePoseTracker {
   init(): Promise<void> {
     if (!this.ready) {
       this.provider = this.createProvider(this.config);
+      this.stats.loadingSince = performance.now();
       this.ready = this.provider.init({ maxPeople: 1, segmentation: true });
-      this.ready.catch((e: unknown) => (this.stats.error = String(e)));
+      this.ready.then(
+        () => (this.stats.loadingSince = null),
+        (e: unknown) => {
+          this.stats.loadingSince = null;
+          this.stats.error = String(e);
+        },
+      );
     }
     return this.ready;
   }

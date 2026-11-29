@@ -565,7 +565,11 @@ export async function createApp(registry: ParamRegistry) {
     `frame p50 ${engine.frameMs.percentile(50).toFixed(1)} ms  p99 ${engine.frameMs.percentile(99).toFixed(1)} ms  skipped ${engine.skippedTicks}`;
   setInterval(() => {
     mediaStatus.textContent = mediaInfo;
-    const pose = `pose ${tracker.stats.rate}/s  ${tracker.stats.inferenceMs.toFixed(0)} ms${tracker.stats.error ? `  error: ${tracker.stats.error}` : ''}`;
+    const ls = tracker.stats.loadingSince;
+    const pose =
+      ls !== null
+        ? `pose: loading model ${((performance.now() - ls) / 1000).toFixed(0)} s (first load downloads ~10-30 MB)`
+        : `pose ${tracker.stats.rate}/s  ${tracker.stats.inferenceMs.toFixed(0)} ms${tracker.stats.error ? `  error: ${tracker.stats.error}` : ''}`;
     if (shell.mode === 'live') {
       const s = midi.state();
       const clock = s.status === 'none' ? 'no clock' : `${s.bpm.toFixed(2)} BPM  ${s.status}`;
