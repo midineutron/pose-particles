@@ -22,6 +22,10 @@ export const PARTICLE_PARAMS: readonly ParamDef[] = [
   { id: 'particles.fadeIn', label: 'Body fade in (s)', min: 0, max: 5, default: 0.3, group: G },
   { id: 'particles.fadeOut', label: 'Body fade out (s)', min: 0, max: 5, default: 1, group: G },
   { id: 'particles.capsuleRadius', label: 'Capsule radius (no mask)', min: 0, max: 0.3, default: 0.04, group: G },
+  // Bone-capsule sampling blend: 0 = homes from the mask silhouette only, 1 = from bone capsules only.
+  // Decided per particle on each rebind from the seeded stream (deterministic, count-independent), and
+  // only applies while a mask is present — with no mask the capsule path is already the only source.
+  { id: 'particles.capsuleBlend', label: 'Capsule blend (0 mask, 1 capsule)', min: 0, max: 1, default: 0, group: G },
   { id: 'particles.fit', label: 'Fit', min: 0, max: 1, default: 0, group: G, kind: 'enum', options: ['contain', 'cover'] },
   // Audio displacement. Each gain multiplies the matching feature (0..1).
   // Low: body breathes radially from each bone axis (offset x (1 + gain * low)); emitters stream faster.

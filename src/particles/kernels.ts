@@ -75,6 +75,8 @@ export function createUniforms() {
     /** world = (uv - 0.5) * (sx, -sy). */
     imgScale: uniform(new THREE.Vector2(2, 2)),
     capsuleRadius: uniform(0.04),
+    /** Bone-capsule sampling blend: 0 = mask silhouette, 1 = bone capsules (rebind pass). */
+    capsuleBlend: uniform(0),
     /** Placed image height / output height (spatial params are authored at 1). */
     bodyScale: uniform(1),
     /** 1 while a person is tracked (emitters are only born then). */
@@ -179,7 +181,10 @@ export function buildKernels(count: number, u: SimUniforms, b: BoneUniforms, mas
     const need = hasHome.not().or(inMask.not()).or(rand(keyFrame(3)).lessThan(u.resample)).and(isEmitter().not());
     If(need, () => {
       const nb = vec4(0, 0, 0, 0).toVar();
-      If(u.candCount.greaterThan(uint(0)), () => {
+      // Capsule blend (only meaningful with a mask): per particle, a seeded draw picks the capsule
+      // path with probability u.capsuleBlend instead of a mask cell. At 0 this branch is never taken,
+      // so default behavior is bit-identical to before.
+      If(u.candCount.greaterThan(uint(0)).and(rand(keyFrame(7)).greaterThanEqual(u.capsuleBlend)), () => {
         const ci = min(uint(floor(rand(keyFrame(4)).mul(float(u.candCount)))) as N, (u.candCount as N).sub(1));
         const c: N = cand.element(ci);
         const cxy = vec2(float(c.bitAnd(uint(0xffff))), float(c.shiftRight(uint(16))));
