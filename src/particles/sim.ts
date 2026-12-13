@@ -148,6 +148,7 @@ export class PoseParticleSim implements ParticleSim {
       this.uploadMask(pose.mask);
       u.resample.value = p('particles.resample');
       u.capsuleRadius.value = p('particles.capsuleRadius') * k;
+      u.capsuleBlend.value = p('particles.capsuleBlend');
       this.renderer.compute(this.kernels.rebind);
     }
     this.renderer.compute(this.kernels.step);
